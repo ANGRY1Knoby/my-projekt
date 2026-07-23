@@ -1,0 +1,21 @@
+{
+  "name": "mythos-world-director",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Локальное ИИ-ядро рассказчика и директор событий для RimWorld-подобных игр",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "node server.js",
+    "desktop": "electron .",
+    "pack:win": "node scripts/package-desktop.cjs",
+    "pack:portable-ai": "node scripts/prepare-portable-ai.cjs",
+    "check": "node --check server.js && node --check public/app.js && node --check desktop/main.cjs && node --check desktop/preload.cjs && node scripts/check-html.cjs",
+    "test:smoke": "node scripts/smoke-runtime.cjs"
+  },
+  "devDependencies": {
+    "electron": "^39.2.6"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

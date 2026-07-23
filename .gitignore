@@ -1,0 +1,14 @@
+.env
+.env.local
+node_modules/
+.pnpm-store/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.runtime/
+.runtime-test/
+.smoke-runtime/
+WorldProjects/
+release/
+generated-mods/
+*.log
