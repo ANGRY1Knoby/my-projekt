@@ -19,6 +19,8 @@ async function main() {
   const source = bridgeSource('http://127.0.0.1:4173');
   if (!source.includes('rimworld-thought-memory') || !source.includes('rimworld-job')) throw new Error('Мост не содержит сбор мыслей и значимых действий NPC.');
   if (!source.includes('speaker') || !source.includes('listener') || !source.includes('initiator')) throw new Error('Мост не сохраняет роли говорящего и собеседника.');
+  if (!source.includes('rimworld-playlog')) throw new Error('Мост не помечает журнал вкладки «Социум» как доверенный источник.');
+  if (source.includes('Messages.Message("ЯДРО МИРА: " + narration')) throw new Error('Мост озвучивает или показывает ещё не подтверждённый игрой текст режиссёра.');
   if (!source.includes('runInBackground')) throw new Error('Мост не включает фоновую работу при свёрнутой игре.');
   await fsp.writeFile(path.join(sourceDir, 'MythosStoryDirector.cs'), source, 'utf8');
   const result = await buildWithCsc(sourceDir, assemblyDir, managed, compiler);

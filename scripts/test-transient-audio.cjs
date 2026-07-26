@@ -25,6 +25,7 @@ async function main() {
       MYTHOS_AUDIO_TEMP_DIR: audioRoot,
       MYTHOS_VOICE_ASSETS: path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI'),
       OPENAI_API_KEY: '',
+      MYTHOS_DISABLE_GAME_PROCESS_WATCHDOG: '1',
     },
   });
   let errors = '';

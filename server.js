@@ -4,7 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { ProjectStore, DEFAULT_TELEMETRY } = require('./lib/project-store');
 const { VoiceManager } = require('./lib/voice-manager');
 const { detectRimWorld, installRimWorldMod: installStandaloneRimWorldMod, statusRimWorld } = require('./lib/rimworld-integration');
@@ -15,7 +15,11 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 1024 * 1024;
-const LIVE_CONNECTION_GRACE_MS = 120_000;
+const GAME_WATCHDOG_INTERVAL_MS = 1_500;
+const GAME_PROCESS_NAMES = {
+  rimworld: ['RimWorldWin64.exe', 'RimWorld.exe'],
+  norland: ['Norland.exe', 'Norland-Win64-Shipping.exe'],
+};
 
 loadEnvFile(path.join(ROOT, '.env.local'));
 loadEnvFile(path.join(ROOT, '.env'));
@@ -29,6 +33,7 @@ const MAN_AI_MODEL = process.env.OLLAMA_MODEL || 'man-ai:latest';
 let norlandNarrationInFlight = false;
 let narrationWorkerRunning = false;
 let pendingNarration = null;
+let gameWatchdogRunning = false;
 const norlandAdapter = new NorlandAdapter({ onObservations: handleNorlandObservations });
 const liveGameSessions = new Map();
 const pendingGameDecisions = new Map();
@@ -162,13 +167,15 @@ const server = http.createServer(async (req, res) => {
       runtime.telemetry = project.state?.telemetry || runtime.telemetry;
       runtime.history = history;
       const lastSeenAt = project.state?.lastTelemetryAt || runtime.lastTelemetryAt;
-      const ageMs = lastSeenAt ? Date.now() - Date.parse(lastSeenAt) : Infinity;
+      const activeSession = findActiveProjectSession(project.id);
+      const norlandLive = String(runtime.connectedGame || '').toLowerCase().includes('norland')
+        && Boolean(norlandAdapter.status()?.running);
       runtime.liveState = {
-        connected: ageMs < LIVE_CONNECTION_GRACE_MS,
-        phase: project.state?.live?.phase || 'waiting',
-        game: project.state?.live?.game || runtime.connectedGame || '',
-        lastSeenAt: lastSeenAt || null,
-        sessionId: project.state?.live?.sessionId || '',
+        connected: Boolean(activeSession || norlandLive),
+        phase: activeSession ? 'live' : (norlandLive ? 'live' : 'waiting'),
+        game: activeSession?.game || (norlandLive ? 'Norland' : ''),
+        lastSeenAt: activeSession ? new Date(activeSession.lastSeenAt).toISOString() : (norlandLive ? lastSeenAt : null),
+        sessionId: activeSession?.sessionId || (norlandLive ? 'norland-observer' : ''),
         baselineAt: project.state?.live?.baselineAt || null,
       };
       return json(res, 200, {
@@ -215,8 +222,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/director/decide' && req.method === 'POST') {
       const input = await readJson(req);
       const project = await projectStore.get();
-      const lastSeenAt = project.state?.lastTelemetryAt;
-      const connected = lastSeenAt && Date.now() - Date.parse(lastSeenAt) < LIVE_CONNECTION_GRACE_MS;
+      const connected = Boolean(findActiveProjectSession(project.id))
+        || (String(runtime.connectedGame || '').toLowerCase().includes('norland') && Boolean(norlandAdapter.status()?.running));
       if (!connected || !project.state?.telemetry) return json(res, 409, { error: 'Игра не подключена. Состояние нельзя вводить вручную — запустите мир и дождитесь отметки LIVE.' });
       const telemetry = sanitizeTelemetry(project.state.telemetry);
       const manual = sanitizeManualEvent(input);
@@ -236,7 +243,6 @@ const server = http.createServer(async (req, res) => {
       await rememberDecision(decision, telemetry, input.source || 'manual-request', project.id);
       const queuedForGame = !preferences.observationOnly && (decision.shouldFire || decision.weatherDef !== 'None');
       if (queuedForGame) pendingGameDecisions.set(project.id, decision);
-      maybeNarrateDecision(decision, project.id).catch((error) => console.warn(`Озвучка: ${error.message}`));
       return json(res, 200, { decision, queuedForGame });
     }
 
@@ -257,7 +263,16 @@ const server = http.createServer(async (req, res) => {
       const recentEvents = baseline ? [] : [...new Map([...(previousSession?.events || []), ...events].map((event) => [event.id, event])).values()].slice(-20);
       telemetry = sanitizeTelemetry({ ...telemetryBase, ...incomingTelemetry, recentGameEvents: recentEvents, gameTick: input.gameTick });
       if (!baseline && events.length) await projectStore.recordGameEvents(events, game, boundProject.id);
-      liveGameSessions.set(sessionKey, { lastSeenAt: Date.now(), projectId: boundProject.id, events: recentEvents, telemetry });
+      liveGameSessions.set(sessionKey, {
+        lastSeenAt: Date.now(),
+        projectId: boundProject.id,
+        sessionId,
+        sessionKey,
+        game,
+        saveId,
+        events: recentEvents,
+        telemetry,
+      });
       runtime.telemetry = telemetry;
       runtime.lastTelemetryAt = new Date().toISOString();
       runtime.connectedGame = game;
@@ -285,6 +300,8 @@ const server = http.createServer(async (req, res) => {
         useAi: input.useAi !== false,
         events,
         source: events.length ? 'rimworld-live-event' : 'rimworld-current-state',
+        sessionKey,
+        game,
       });
       return json(res, 200, {
         ok: true,
@@ -294,6 +311,16 @@ const server = http.createServer(async (req, res) => {
         phase: 'live',
         activeStyle: preferences.style,
       });
+    }
+
+    if (url.pathname === '/api/game/disconnect' && req.method === 'POST') {
+      const input = await readJson(req);
+      const disconnected = await disconnectGameSessions({
+        game: cleanText(input.game, runtime.connectedGame || 'RimWorld', 80),
+        sessionId: cleanText(input.sessionId, '', 100),
+        reason: cleanText(input.reason, 'bridge-disconnect', 80),
+      });
+      return json(res, 200, { ok: true, disconnected });
     }
 
     if (url.pathname === '/api/voice/catalog' && req.method === 'GET') {
@@ -371,8 +398,14 @@ server.listen(PORT, HOST, () => {
   console.log(`Проекты поселений: ${projectStore.root}`);
 });
 
+const gameWatchdogTimer = setInterval(() => {
+  checkGameConnections().catch((error) => console.warn(`Контроль связи с игрой: ${error.message}`));
+}, GAME_WATCHDOG_INTERVAL_MS);
+gameWatchdogTimer.unref?.();
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
+    clearInterval(gameWatchdogTimer);
     voiceManager.close();
     norlandAdapter.stop?.();
     server.close(() => process.exit(0));
@@ -491,9 +524,12 @@ async function getOllamaStatus() {
   }
 }
 
-async function maybeNarrateDecision(decision, projectId) {
+async function maybeNarrateDecision(decision, projectId, options = {}) {
   if (!decision?.narration) return null;
-  pendingNarration = { decision, projectId };
+  if (options.socialOnly && !isTrustedSocialObservation(decision.observedEvent)) return null;
+  const item = { decision, projectId, options };
+  if (!await isNarrationContextActive(item)) return null;
+  pendingNarration = item;
   if (narrationWorkerRunning) return { queued: true, replacedOlderPending: true };
   narrationWorkerRunning = true;
   let lastResult = null;
@@ -503,21 +539,136 @@ async function maybeNarrateDecision(decision, projectId) {
       pendingNarration = null;
       const project = await projectStore.get(item.projectId);
       if (!project.settings.autoNarrate) continue;
+      if (!await isNarrationContextActive(item)) continue;
       lastResult = await voiceManager.synthesize(item.decision.narration, {
         projectId: project.id,
         ...project.settings,
         latencyMode: 'realtime',
       });
-      voiceManager.play(projectStore.audioPath(lastResult.fileName, project.id));
+      const audioPath = projectStore.audioPath(lastResult.fileName, project.id);
+      if (!await isNarrationContextActive(item)) {
+        await voiceManager.releaseAudio(audioPath);
+        lastResult = null;
+        continue;
+      }
+      voiceManager.play(audioPath);
     }
     return lastResult;
   } finally {
     narrationWorkerRunning = false;
-    if (pendingNarration) maybeNarrateDecision(pendingNarration.decision, pendingNarration.projectId).catch((error) => console.warn(`Озвучка очереди: ${error.message}`));
+    if (pendingNarration) {
+      const next = pendingNarration;
+      pendingNarration = null;
+      maybeNarrateDecision(next.decision, next.projectId, next.options).catch((error) => console.warn(`Озвучка очереди: ${error.message}`));
+    }
   }
 }
 
-function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events, source }) {
+function findActiveProjectSession(projectId) {
+  return [...liveGameSessions.values()]
+    .filter((session) => session.projectId === projectId)
+    .sort((left, right) => Number(right.lastSeenAt || 0) - Number(left.lastSeenAt || 0))[0] || null;
+}
+
+function isLiveDirectorContext(context) {
+  if (!context?.sessionKey) return true;
+  const session = liveGameSessions.get(context.sessionKey);
+  return Boolean(session && session.projectId === context.projectId && session.game === context.game);
+}
+
+async function isNarrationContextActive(item) {
+  if (!item?.options?.requireLiveSession) return true;
+  const context = {
+    projectId: item.projectId,
+    sessionKey: item.options.sessionKey,
+    game: item.options.game,
+  };
+  if (!isLiveDirectorContext(context)) return false;
+  return isGameProcessRunning(item.options.game);
+}
+
+function gameProcessNames(game) {
+  const normalized = String(game || '').toLowerCase();
+  if (normalized.includes('rimworld')) return GAME_PROCESS_NAMES.rimworld;
+  if (normalized.includes('norland')) return GAME_PROCESS_NAMES.norland;
+  return [];
+}
+
+async function isGameProcessRunning(game) {
+  if (process.env.MYTHOS_DISABLE_GAME_PROCESS_WATCHDOG === '1' || process.platform !== 'win32') return true;
+  const names = gameProcessNames(game);
+  if (!names.length) return true;
+  let receivedDefinitiveAnswer = false;
+  for (const name of names) {
+    const exists = await tasklistHasProcess(name);
+    if (exists === true) return true;
+    if (exists === false) receivedDefinitiveAnswer = true;
+  }
+  return !receivedDefinitiveAnswer;
+}
+
+function tasklistHasProcess(executableName) {
+  return new Promise((resolve) => {
+    execFile('tasklist.exe', ['/FI', `IMAGENAME eq ${executableName}`, '/FO', 'CSV', '/NH'], {
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 2_500,
+    }, (error, stdout) => {
+      if (error) return resolve(null);
+      return resolve(String(stdout || '').toLowerCase().includes(String(executableName).toLowerCase()));
+    });
+  });
+}
+
+async function disconnectGameSessions({ game, sessionId = '', reason = 'game-disconnected' } = {}) {
+  const normalizedGame = String(game || '').toLowerCase();
+  const affectedProjects = new Set();
+  let disconnected = 0;
+  for (const [key, session] of liveGameSessions.entries()) {
+    if (normalizedGame && String(session.game || '').toLowerCase() !== normalizedGame) continue;
+    if (sessionId && session.sessionId !== sessionId) continue;
+    liveGameSessions.delete(key);
+    affectedProjects.add(session.projectId);
+    disconnected += 1;
+  }
+  if (!disconnected) return 0;
+  for (const projectId of affectedProjects) {
+    pendingGameDecisions.delete(projectId);
+    pendingDirectorContexts.delete(projectId);
+  }
+  if (pendingNarration && affectedProjects.has(pendingNarration.projectId)) pendingNarration = null;
+  if (!runtime.connectedGame || String(runtime.connectedGame).toLowerCase() === normalizedGame) {
+    runtime.connectedGame = null;
+    runtime.lastTelemetryAt = null;
+    runtime.liveState = {
+      connected: false,
+      phase: 'waiting',
+      game: '',
+      lastSeenAt: null,
+      sessionId: '',
+      disconnectReason: reason,
+    };
+  }
+  await voiceManager.clearTransient();
+  return disconnected;
+}
+
+async function checkGameConnections() {
+  if (gameWatchdogRunning || process.env.MYTHOS_DISABLE_GAME_PROCESS_WATCHDOG === '1') return;
+  gameWatchdogRunning = true;
+  try {
+    const games = [...new Set([...liveGameSessions.values()].map((session) => session.game).filter(Boolean))];
+    for (const game of games) {
+      if (!await isGameProcessRunning(game)) {
+        await disconnectGameSessions({ game, reason: 'game-process-exited' });
+      }
+    }
+  } finally {
+    gameWatchdogRunning = false;
+  }
+}
+
+function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events, source, sessionKey, game }) {
   if (directorJobs.has(projectId)) {
     const previous = pendingDirectorContexts.get(projectId);
     const mergedEvents = [...new Map([
@@ -531,17 +682,30 @@ function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events,
       useAi,
       events: mergedEvents,
       source: events?.length ? source : (previous?.source || source),
+      sessionKey,
+      game,
     });
     return false;
   }
+  const context = { projectId, telemetry, preferences, useAi, events, source, sessionKey, game };
   const job = (async () => {
+    if (!isLiveDirectorContext(context)) return;
     const memory = await projectStore.context(12, projectId);
     memory.currentGameEvents = events;
     memory.currentColonists = telemetry.colonistDetails;
     const decision = await createDirectorDecision(telemetry, preferences, useAi, memory);
+    if (!isLiveDirectorContext(context)) return;
     await rememberDecision(decision, telemetry, source, projectId);
-    if (!pendingGameDecisions.has(projectId)) pendingGameDecisions.set(projectId, decision);
-    await maybeNarrateDecision(decision, projectId);
+    const confirmedSocial = isTrustedSocialObservation(decision.observedEvent);
+    if ((decision.shouldFire || decision.weatherDef !== 'None' || confirmedSocial) && !pendingGameDecisions.has(projectId)) {
+      pendingGameDecisions.set(projectId, decision);
+    }
+    await maybeNarrateDecision(decision, projectId, {
+      socialOnly: true,
+      requireLiveSession: true,
+      sessionKey,
+      game,
+    });
   })()
     .catch((error) => console.warn(`Фоновый ИИ-директор: ${error.message}`))
     .finally(() => {
@@ -931,7 +1095,8 @@ function createObservedFactDecision(telemetry, preferences, events, memory = {})
   const actors = roles.actors;
   const narration = buildObservedNarration(primary, telemetry, preferences, events, memory);
   const social = ['dialogue', 'social-relation', 'social-shift', 'life-event'].includes(primary.type) || actors.length > 1;
-  return normalizeDecision({
+  return {
+    ...normalizeDecision({
     eventId: `observed-${primary.id || Date.now().toString(36)}`,
     title: observedEventTitle(primary, roles),
     category: social ? 'social' : (primary.severity === 'critical' ? 'disaster' : 'mystery'),
@@ -943,7 +1108,9 @@ function createObservedFactDecision(telemetry, preferences, events, memory = {})
     rationale: `Свежий факт из ${primary.source || 'игрового журнала'} связан с состоянием участников и недавней памятью мира. Возможная реплика является художественной реконструкцией, а не новым игровым фактом.`,
     shouldFire: false,
     points: 0,
-  }, 'observed-fact');
+    }, 'observed-fact'),
+    observedEvent: observedEventMetadata(primary),
+  };
 }
 
 const NARRATION_CLICHES = [
@@ -956,7 +1123,10 @@ const NARRATION_CLICHES = [
 function groundObservedDecision(decision, telemetry, preferences, events, memory) {
   const primary = selectPrimaryObservedEvent(events);
   const roles = eventRoles(primary);
-  let narration = removeNarrationCliches(cleanText(decision?.narration, '', 1200));
+  const trustedSocial = isTrustedSocialObservation(primary);
+  let narration = trustedSocial
+    ? buildObservedNarration(primary, telemetry, preferences, events, memory)
+    : removeNarrationCliches(cleanText(decision?.narration, '', 1200));
   const requiredNames = primary.type === 'dialogue'
     ? [roles.speaker, roles.listener].filter(Boolean)
     : roles.actors.slice(0, 2);
@@ -990,6 +1160,7 @@ function groundObservedDecision(decision, telemetry, preferences, events, memory
     points: 0,
     delaySeconds: 0,
     narration: cleanText(narration, buildObservedNarration(primary, telemetry, preferences, events, memory), 1200),
+    observedEvent: observedEventMetadata(primary),
     rationale: cleanText(
       `${decision?.rationale || ''} Рассказ привязан к свежему событию ${primary.id || primary.type}; имена и роли участников проверены ядром.`,
       'Рассказ привязан к свежему игровому факту; имена и роли участников проверены ядром.',
@@ -1003,12 +1174,7 @@ function buildObservedNarration(primary, telemetry, preferences, events, memory)
   const context = findRelevantContext(primary, events, memory, roles);
   const resident = findResidentContext(telemetry, roles.speaker || roles.actors[0]);
   if (primary.type === 'dialogue') {
-    const intro = eventRoleLead(primary, roles);
-    const contextLine = context
-      ? `Повод у разговора уже есть: ${trimSentence(context.text, 260)}`
-      : residentContextLine(resident, telemetry);
-    const quote = contextualDialogueQuote(primary, context, resident, telemetry, preferences.style).replace(/[.!?…]+$/u, '');
-    return `${intro} ${contextLine} «${quote}», — замечает ${roles.speaker || 'собеседник'}.`;
+    return buildVerifiedSocialNarration(primary, roles, context, preferences.style);
   }
 
   if (primary.type === 'thought') {
@@ -1024,6 +1190,12 @@ function buildObservedNarration(primary, telemetry, preferences, events, memory)
 }
 
 function selectPrimaryObservedEvent(events) {
+  const verifiedSocialEvents = (events || []).filter(isTrustedSocialObservation);
+  if (verifiedSocialEvents.length) {
+    return verifiedSocialEvents.reduce((latest, event) => (
+      Number(event?.tick || 0) >= Number(latest?.tick || 0) ? event : latest
+    ));
+  }
   const priorities = {
     dialogue: 90,
     'medical-incident': 80,
@@ -1045,6 +1217,43 @@ function selectPrimaryObservedEvent(events) {
     const bestPriority = (priorities[best?.type] || 0) + (best?.severity === 'critical' ? 8 : (best?.severity === 'warning' ? 3 : 0));
     return eventPriority >= bestPriority ? event : best;
   }, null);
+}
+
+function isTrustedSocialObservation(event) {
+  return event?.type === 'dialogue'
+    && String(event?.source || '').toLowerCase() === 'rimworld-playlog'
+    && Boolean(cleanText(event?.speaker, '', 80))
+    && Boolean(cleanText(event?.topic || event?.label, '', 160));
+}
+
+function observedEventMetadata(event) {
+  return {
+    id: cleanText(event?.id, '', 120),
+    type: cleanText(event?.type, '', 40),
+    source: cleanText(event?.source, '', 100),
+    tick: clampNumber(event?.tick, 0, Number.MAX_SAFE_INTEGER, 0),
+    speaker: cleanText(event?.speaker, '', 80),
+    listener: cleanText(event?.listener, '', 80),
+    topic: cleanText(event?.topic || event?.label, '', 160),
+  };
+}
+
+function buildVerifiedSocialNarration(primary, roles, context, style) {
+  const speaker = roles.speaker || roles.actors[0] || 'Персонаж';
+  const listener = roles.listener || roles.actors.find((actor) => actor !== speaker) || '';
+  const topic = cleanText(primary?.topic || primary?.label, 'разговор', 160);
+  const currentFact = listener
+    ? `${speaker}: собеседник — ${listener}; тема — «${topic}».`
+    : `${speaker}: тема — «${topic}».`;
+  if (!context) return currentFact;
+  const previousFact = trimSentence(context.text, 230).replace(/[.!?…]+$/u, '');
+  const link = ({
+    'political-fantasy': `На фоне недавнего факта — ${previousFact} — тема доверия приобретает особый вес.`,
+    'dynasty-drama': `На фоне недавнего факта — ${previousFact} — этот разговор звучит более лично.`,
+    'grim-survival': `На фоне недавнего факта — ${previousFact} — разговор касается не только слов, но и общей стойкости.`,
+    'absurd-cosmos': `На фоне недавнего факта — ${previousFact} — обычная тема получает неожиданно серьёзный оттенок.`,
+  })[style] || `Этот разговор связан с недавним подтверждённым событием: ${previousFact}.`;
+  return `${currentFact} ${link}`;
 }
 
 function eventRoles(event) {
@@ -1087,9 +1296,12 @@ function findRelevantContext(primary, currentEvents, memory, roles) {
   let best = null;
   let bestScore = -1;
   for (const event of candidates.slice(0, 50)) {
+    if (Number(event?.tick || 0) > Number(primary?.tick || 0) && Number(primary?.tick || 0) > 0) continue;
     const haystack = `${event.label || ''} ${event.text || ''} ${(event.actors || []).join(' ')}`.toLocaleLowerCase('ru');
+    const actorMatches = roles.actors.filter((actor) => actor && haystack.includes(actor.toLocaleLowerCase('ru'))).length;
+    if (roles.actors.length && actorMatches === 0) continue;
     let score = ['medical-incident', 'health-condition', 'pawn-downed', 'mental-state'].includes(event.type) ? 5 : 1;
-    for (const actor of roles.actors) if (actor && haystack.includes(actor.toLocaleLowerCase('ru'))) score += 8;
+    score += actorMatches * 8;
     if (event.severity === 'critical') score += 3;
     if (event.type === primary.type) score += 1;
     if (score > bestScore) { best = event; bestScore = score; }
@@ -1109,30 +1321,6 @@ function residentContextLine(resident, telemetry) {
   if (Number(resident?.mood) < 35) return `${resident.name} сейчас на грани, и обычная болтовня легко становится серьёзной.`;
   if (Number(telemetry?.foodDays) < 4) return `В поселении остаётся еды примерно на ${Number(telemetry?.foodDays || 0)} дня, и это слышно даже в обычных разговорах.`;
   return `Среднее настроение поселения сейчас ${Number(telemetry?.mood || 0)}%, поэтому даже обычный разговор показывает, насколько люди доверяют друг другу.`;
-}
-
-function contextualDialogueQuote(primary, context, resident, telemetry, style) {
-  const contextIsMedical = ['medical-incident', 'health-condition', 'pawn-downed'].includes(context?.type);
-  const pools = contextIsMedical ? {
-    'absurd-cosmos': ['У нас новый порядок: сначала бинты, потом героизм.', 'Похоже, осторожность снова объявили дефицитным ресурсом.'],
-    'political-fantasy': ['Клятвы о товариществе стоят ровно столько, сколько помощь раненому.', 'Верность измеряют не речами, а тем, кто остаётся рядом после крови.'],
-    'dynasty-drama': ['После такого начинаешь понимать, кого действительно можно назвать своим.', 'Мы запомним не рану, а тех, кто не отвернулся.'],
-    'grim-survival': ['Товарища узнают по тому, кто принесёт бинты, когда кончатся красивые слова.', 'Теперь каждому придётся делать больше и жаловаться тише.'],
-  } : {};
-  let options = pools[style];
-  if (!options && contextIsMedical) options = ['После такой раны слово «товарищ» уже не звучит пусто.', 'Нам стоит беречь друг друга: новых людей здесь взять неоткуда.'];
-  if (!options && Number(resident?.food) < 35) options = ['О товарищах проще говорить не на пустой желудок.', 'Если разговор затянется, пусть кто-нибудь хотя бы принесёт ужин.'];
-  if (!options && Number(resident?.rest) < 35) options = ['Если от меня ждут героизма, пусть сначала дадут поспать.', 'Даже верные товарищи становятся громкими после бессонной ночи.'];
-  if (!options && Number(telemetry?.foodDays) < 4) options = ['Скоро мы будем делить не истории, а последний ужин.', 'Пора говорить не только о дружбе, но и о том, чем кормить друзей.'];
-  if (!options) {
-    options = ({
-      'absurd-cosmos': ['Удивительно, сколько правды помещается в разговоре, который начался как пустая болтовня.', 'Главное в товарищах — вовремя понять, кто опять оставил всю работу остальным.'],
-      'political-fantasy': ['Сегодня это разговор о товарищах, а завтра — проверка того, кому здесь верят.', 'Верность начинается с малого: с того, кому говорят правду без свидетелей.'],
-      'dynasty-drama': ['Иногда о близких легче говорить другому человеку, чем признаться самому себе.', 'Мы называем их товарищами, пока один поступок не превращает это слово в обещание.'],
-      'grim-survival': ['Товарищ — это тот, чью работу подхватишь, когда он уже не сможет.', 'Красивые слова ничего не стоят, если утром никто не выйдет на смену.'],
-    })[style] || ['Порой обычная болтовня точнее любого отчёта показывает, кто кому здесь верит.', 'Товарищей узнают не по разговорам, а по тому, кто остаётся рядом после них.'];
-  }
-  return stableChoice(`${primary?.id || ''}|${style}|${context?.id || ''}`, options);
 }
 
 function styleReflection(style, resident, telemetry) {
@@ -1237,15 +1425,15 @@ async function requestOpenAIDecision(telemetry, preferences, memory = {}) {
     'Если memory.currentGameEvents непуст, рассказывай именно об этих новых событиях. Прошлая хроника нужна только для причин и последствий.',
     'Для health-condition, medical-incident, pawn-downed, mental-state, social-relation и social-shift называй участников и конкретное изменение. Не придумывай виновного в травме: отделяй факт от предположения.',
     'Диалоги, дружба, вражда, любовь, болезнь, лечение, рождение, смерть, работа и личные переломы NPC — не фон. Если такой свежий факт есть, сделай его главным предметом narration и свяжи с жизнью поселения.',
-    'Для dialogue обязательно назови speaker и listener по именам и ясно скажи, кто обращается к кому. Используй topic, текущие потребности currentColonists и связанные прошлые worldEvents.',
+    'Для dialogue неизменяемый источник факта — только запись source=rimworld-playlog из вкладки «Социум». Начинай narration строго с «speaker:». Используй только указанные speaker, listener и topic.',
     'Для thought и life-event обязательно назови самого персонажа и цель действия, если она указана в actors. Не заменяй имена словами «поселенец» или «один из жителей».',
-    'Можно художественно реконструировать вероятную реплику, шутку или поддёвку в выбранном жанре, но нельзя превращать предположение в новый факт о смерти, травме, романе или предательстве. Опирайся на уже зафиксированные события.',
+    'Не сочиняй прямую речь, новые действия, мотивы, травмы, отношения или намерения. Разрешена только одна короткая стилистическая связка текущего события с уже зафиксированным прошлым worldEvent, в котором участвует тот же NPC.',
     'Не используй фразы «На краю мира даже короткий эпизод становится частью общей памяти», «ещё одна строка летописи» и другие универсальные концовки. Каждая реплика должна содержать конкретный предмет разговора.',
     preferences.observationOnly ? 'Ты описываешь Norland: incidentDef и weatherDef всегда None, shouldFire всегда false.' : `Разрешённые incidentDef: ${allowedIncidents.join(', ')}. Разрешённые weatherDef: ${allowedWeather.join(', ')}. None означает отсутствие соответствующего действия.`,
     preferences.manualRequest ? `Это отдельный запрос игрока: «${preferences.manualRequest}». Впиши его в причинно-следственную линию текущего мира; не переписывай телеметрию и не выдавай запрос за уже произошедший факт.` : '',
     preferences.requestedIncident !== 'None' ? `Для этого запроса верни incidentDef=${preferences.requestedIncident}.` : '',
     preferences.requestedWeather !== 'None' ? `Для этого запроса верни weatherDef=${preferences.requestedWeather}.` : '',
-    'Нарратив должен быть оригинальным, на русском языке, 2–4 предложения. Не имитируй конкретного актёра или живого человека.',
+    'Нарратив должен быть оригинальным, на русском языке, 1–2 коротких предложения. Не имитируй конкретного актёра или живого человека.',
     'rationale — краткое техническое объяснение для панели директора, а narration — текст для озвучки игроку.',
     referenceHint,
   ].join('\n');
@@ -1337,12 +1525,12 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
     'Снимок при загрузке — только исходная точка. Старые события не выдавай за новые. Если currentGameEvents непуст, narration должен описывать именно их.',
     'Здоровье, потеря частей тела, болезни, психика, прямые отношения и резкие изменения мнения — самостоятельные сюжетные факты. Называй участников; не приписывай медицинскую ошибку конкретному врачу без такого факта в событии.',
     'Диалоги и личная жизнь NPC равноправны набегам и ресурсам: при свежем разговоре, дружбе, вражде, любви, болезни, лечении, рождении, смерти или личном переломе строй narration прежде всего вокруг персонажей.',
-    'У dialogue поля speaker и listener задают точные роли. Всегда назови обоих по именам и скажи, кто говорит кому. Поле topic — исходная тема разговора.',
+    'Для dialogue доверяй только source=rimworld-playlog из вкладки «Социум». Начинай narration строго с «speaker:», затем укажи listener и исходную тему topic.',
     'У thought и life-event всегда называй персонажа и цель действия из actors; не обезличивай их словами «кто-то» или «поселенец».',
-    'Разрешена правдоподобная художественная реплика, шутка или поддёвка, если она вытекает из currentColonists и прошлых worldEvents. Не придумывай новую травму, смерть, роман или предательство.',
+    'Запрещено сочинять прямую речь, действия, мотивы, травмы, отношения и намерения. Допустима только одна короткая стилистическая связка с подтверждённым прошлым worldEvent того же NPC.',
     'Запрещены повторяющиеся универсальные фразы вроде «На краю мира даже короткий эпизод становится частью общей памяти» и «ещё одна строка летописи». Говори о конкретных людях, нуждах и последствиях.',
     `Манера рассказчика: ${storyStyleDescription(preferences.style)} Напряжение ${preferences.tension}/100, милосердие ${preferences.mercy}/100.`,
-    'narration: 2–4 выразительных предложения для немедленной озвучки. rationale: короткое объяснение решения.',
+    'narration: 1–2 коротких предложения. rationale: короткое объяснение решения.',
     preferences.observationOnly
       ? 'Источник — Norland без мод-API. Только рассказывай о наблюдаемом: incidentDef=None, weatherDef=None, shouldFire=false, points=0.'
       : `Для RimWorld разрешены incidentDef: ${allowedIncidents.join(', ')}; weatherDef: ${allowedWeather.join(', ')}.`,

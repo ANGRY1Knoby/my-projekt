@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 
 async function main() {
   const root = path.resolve(__dirname, '..');
