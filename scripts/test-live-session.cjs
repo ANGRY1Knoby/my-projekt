@@ -41,16 +41,21 @@ async function main() {
   await patch('/api/projects/settings', { settings: { directorStyle: 'political-fantasy', voiceStyle: 'political-fantasy', voiceTemperament: 'royal', aiProvider: 'offline', autoNarrate: false } });
   const currentEvent = { id: 'new', type: 'letter', label: 'Налёт', text: 'На горизонте замечены рейдеры', tick: 500 };
   const medicalEvent = { id: 'eye-incident', type: 'medical-incident', label: 'Потеря части тела', text: 'У Бора теперь отсутствует левый глаз. В момент изменения помощь оказывала Ада.', tick: 500, actors: ['Бор', 'Ада'], severity: 'critical', subjectId: '2', relatedPawnId: '1' };
+  const dialogueEvent = { id: 'dialogue-comrades', type: 'dialogue', label: 'Болтает о товарищах', topic: 'товарищи', text: 'Ада говорит Бору о товарищах.', tick: 510, actors: ['Ада', 'Бор'], speaker: 'Ада', listener: 'Бор', severity: 'info', subjectId: '1', relatedPawnId: '2', source: 'rimworld-playlog' };
   const liveTelemetry = { ...baseTelemetry, wealth: 18000, threats: 2, injuries: 1, colonistDetails: [...baseTelemetry.colonistDetails, { id: '2', name: 'Бор', mood: 38, food: 60, rest: 30, health: 'Есть состояния здоровья', job: 'Лежит', conditions: ['Отсутствует часть тела — левый глаз'], relationships: ['не любит Аду (-25)'], relationshipDetails: [{ targetId: '1', targetName: 'Ада', opinion: -25, relation: '' }] }] };
-  const accepted = await post('/api/game/telemetry', { ...identity, phase: 'live', gameTick: 500, events: [currentEvent, medicalEvent], telemetry: liveTelemetry, useAi: false });
+  const accepted = await post('/api/game/telemetry', { ...identity, phase: 'live', gameTick: 510, events: [currentEvent, medicalEvent, dialogueEvent], telemetry: liveTelemetry, useAi: false });
   assert(accepted.processing && accepted.decision === null, 'Телеметрия ждала режиссёра вместо быстрого ответа игровому мосту.');
   const live = await waitForGameDecision(identity, liveTelemetry, 520);
   assert(live.decision && live.activeStyle === 'political-fantasy', 'Горячо выбранный профиль не применился к живому событию.');
-  assert(live.decision.incidentDef === 'None' && live.decision.narration.includes('глаз'), 'Медицинский факт не стал основой автономной реплики.');
+  assert(live.decision.incidentDef === 'None' && live.decision.narration.includes('глаз'), 'Недавняя травма не стала контекстом разговора.');
+  assert(live.decision.narration.includes('Ада') && live.decision.narration.includes('Бор'), 'В разговоре потеряны имена говорящего или собеседника.');
+  assert(live.decision.title.includes('Ада → Бор'), 'Роли говорящего и слушателя не отражены в заголовке.');
+  assert(!live.decision.narration.includes('На краю мира даже короткий эпизод становится частью общей памяти'), 'Вернулась повторяющаяся фраза-заглушка.');
   const finalState = await get('/api/state');
   assert(finalState.telemetry.recentGameEvents.some((event) => event.id === 'new'), 'Новое событие не показано в сводке.');
   assert(!finalState.telemetry.recentGameEvents.some((event) => event.id === 'old'), 'Старое событие вернулось после живого обновления.');
   assert(finalState.worldEvents.some((event) => event.id === 'eye-incident' && event.actors.includes('Ада')), 'Медицинское событие не сохранилось в цепочке мира.');
+  assert(finalState.worldEvents.some((event) => event.id === 'dialogue-comrades' && event.speaker === 'Ада' && event.listener === 'Бор'), 'Роли диалога не сохранились в памяти мира.');
   assert(!finalState.worldEvents.some((event) => event.id === 'old'), 'Старый факт оказался в постоянной цепочке мира.');
   assert(finalState.analytics.economy.wealthDelta === 3000 && finalState.analytics.economy.wealthPercent === 20, 'Экономический рост рассчитан неверно.');
   assert(finalState.analytics.relationships.nodes.length === 2 && finalState.analytics.relationships.edges.length === 1, 'Сеть отношений не построена.');
@@ -60,7 +65,7 @@ async function main() {
   const deduplicated = await get('/api/state');
   assert(deduplicated.worldEvents.filter((event) => event.id === 'eye-incident').length === 1, 'Повторная телеметрия продублировала событие мира.');
 
-  process.stdout.write(`${JSON.stringify({ ok: true, baseline: baseline.waiting, liveStyle: live.activeStyle, visibleEvent: currentEvent.id, worldEvent: medicalEvent.id })}\n`);
+  process.stdout.write(`${JSON.stringify({ ok: true, baseline: baseline.waiting, liveStyle: live.activeStyle, visibleEvent: currentEvent.id, worldEvent: medicalEvent.id, dialogue: live.decision.title })}\n`);
   if (errors.trim()) process.stderr.write(errors);
 }
 

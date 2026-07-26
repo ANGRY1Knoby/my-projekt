@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 
 async function main() {
   const root = path.resolve(__dirname, '..');
@@ -28,6 +28,7 @@ async function main() {
     if (entry.isDirectory()) await fsp.cp(source, target, { recursive: true, force: true });
     else await fsp.copyFile(source, target);
   }
+  await overlayCurrentApplication(root, staging);
   const piperSource = path.join(app, 'PortableAI', 'Piper');
   if (!fs.existsSync(piperSource)) throw new Error('В portable-сборке отсутствует Piper.');
   await fsp.cp(piperSource, path.join(staging, 'PortableAI', 'Piper'), { recursive: true, force: true });
@@ -69,6 +70,31 @@ async function main() {
   await fsp.writeFile(path.join(output, 'release-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   await fsp.rm(staging, { recursive: true, force: true });
   process.stdout.write(`${JSON.stringify({ ok: true, output, ...manifest }, null, 2)}\n`);
+}
+
+async function overlayCurrentApplication(root, staging) {
+  const appRoot = path.join(staging, 'resources', 'app');
+  assertInside(staging, appRoot);
+  for (const folder of ['desktop', 'lib', 'public']) {
+    const target = path.join(appRoot, folder);
+    await fsp.rm(target, { recursive: true, force: true });
+    await fsp.cp(path.join(root, folder), target, { recursive: true, force: true });
+  }
+  const scriptsRoot = path.join(appRoot, 'scripts');
+  await fsp.rm(scriptsRoot, { recursive: true, force: true });
+  await fsp.mkdir(scriptsRoot, { recursive: true });
+  await Promise.all([
+    fsp.copyFile(path.join(root, 'scripts', 'speak.ps1'), path.join(scriptsRoot, 'speak.ps1')),
+    fsp.copyFile(path.join(root, 'scripts', 'play-wav.ps1'), path.join(scriptsRoot, 'play-wav.ps1')),
+    fsp.copyFile(path.join(root, 'server.js'), path.join(appRoot, 'server.js')),
+  ]);
+  await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
+    name: 'man-games-world-core',
+    productName: 'MAN.GAMES WORLD CORE',
+    version: VERSION,
+    private: true,
+    main: 'desktop/main.cjs',
+  }, null, 2)}\n`, 'utf8');
 }
 
 async function sha256(filePath) {
