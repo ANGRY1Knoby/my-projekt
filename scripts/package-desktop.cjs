@@ -44,7 +44,7 @@ async function main() {
   await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
     name: 'man-games-world-core',
     productName: 'MAN.GAMES WORLD CORE',
-    version: '0.9.0',
+    version: '0.10.0',
     private: true,
     main: 'desktop/main.cjs',
   }, null, 2)}\n`, 'utf8');
@@ -85,6 +85,7 @@ async function exists(filePath) { try { await fsp.access(filePath); return true;
 async function cleanupPortableAi(portableAi) {
   const removableDirectories = [
     path.join(portableAi, 'CosyVoice', '__pycache__'),
+    path.join(portableAi, 'Silero', '__pycache__'),
     path.join(portableAi, 'CosyVoice', 'repository', '.git'),
     path.join(portableAi, 'CosyVoice', 'repository', '.github'),
     path.join(portableAi, 'CosyVoice', 'repository', 'docker'),
@@ -98,6 +99,13 @@ async function cleanupPortableAi(portableAi) {
   if (await exists(output)) {
     for (const entry of await fsp.readdir(output, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.toLowerCase().endsWith('.wav')) await fsp.rm(path.join(output, entry.name), { force: true });
+    }
+  }
+
+  const sileroOutput = path.join(portableAi, 'Silero', 'output');
+  if (await exists(sileroOutput)) {
+    for (const entry of await fsp.readdir(sileroOutput, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.wav')) await fsp.rm(path.join(sileroOutput, entry.name), { force: true });
     }
   }
 

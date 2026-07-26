@@ -1,17 +1,19 @@
 {
   "name": "man-games-world-core",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "MAN.GAMES / ЯДРО МИРА — локальный ИИ-рассказчик и директор игровых событий",
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "node server.js",
     "desktop": "electron .",
-    "pack:win": "node scripts/package-desktop.cjs",
+    "pack:win": "node scripts/package-desktop.cjs && node scripts/prepare-silero-voice.cjs",
+    "pack:silero": "node scripts/prepare-silero-voice.cjs",
     "pack:portable-ai": "node scripts/prepare-portable-ai.cjs",
     "pack:installer": "node scripts/build-installer.cjs",
     "check": "node --check server.js && node --check public/app.js && node --check desktop/main.cjs && node --check desktop/preload.cjs && node scripts/check-html.cjs",
-    "test:smoke": "node scripts/smoke-runtime.cjs"
+    "test:smoke": "node scripts/smoke-runtime.cjs",
+    "test:silero": "node scripts/test-silero-e2e.cjs"
   },
   "devDependencies": {
     "electron": "^39.2.6"

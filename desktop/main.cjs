@@ -142,6 +142,7 @@ app.whenReady().then(async () => {
   await startPortableOllama(portableRoot);
   warmManAi().catch(() => {});
   mythosCore = require('../server.js');
+  mythosCore.voiceManager.warmupSilero().catch(() => {});
   await createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch((error) => {

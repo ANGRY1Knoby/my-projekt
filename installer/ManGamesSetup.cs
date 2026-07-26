@@ -223,7 +223,7 @@ namespace ManGamesSetup
     internal static class InstallerEngine
     {
         private const string BaseRelease = "https://github.com/ANGRY1Knoby/my-projekt/releases/download/v0.6.0/";
-        private const string CoreUrl = "https://github.com/ANGRY1Knoby/my-projekt/releases/download/v0.6.0/MAN.GAMES-WORLD-CORE-v0.9.0-core.zip";
+        private const string CoreUrl = "https://github.com/ANGRY1Knoby/my-projekt/releases/download/v0.6.0/MAN.GAMES-WORLD-CORE-v0.10.0-core.zip";
         private const string BaseZipHash = "A9A27F7640A03EC8B6DC82E934452C969C22706A2607EA5FA47CE2BEB967E7BE";
         private const string CoreZipHash = "__CORE_SHA256__";
         private static readonly string[] PartHashes = {
@@ -339,7 +339,7 @@ namespace ManGamesSetup
         {
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.AllowAutoRedirect = true;
-            request.UserAgent = "MAN.GAMES-WORLD-CORE-Setup/0.9.0";
+            request.UserAgent = "MAN.GAMES-WORLD-CORE-Setup/0.10.0";
             request.Timeout = 30000;
             request.ReadWriteTimeout = 30000;
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
@@ -427,6 +427,7 @@ namespace ManGamesSetup
         {
             string[] removableDirectories = {
                 Path.Combine(portableAi, "CosyVoice", "__pycache__"),
+                Path.Combine(portableAi, "Silero", "__pycache__"),
                 Path.Combine(portableAi, "CosyVoice", "repository", ".git"),
                 Path.Combine(portableAi, "CosyVoice", "repository", ".github"),
                 Path.Combine(portableAi, "CosyVoice", "repository", "docker"),
@@ -440,6 +441,11 @@ namespace ManGamesSetup
             if (Directory.Exists(output))
             {
                 foreach (string wav in Directory.GetFiles(output, "*.wav")) File.Delete(wav);
+            }
+            string sileroOutput = Path.Combine(portableAi, "Silero", "output");
+            if (Directory.Exists(sileroOutput))
+            {
+                foreach (string wav in Directory.GetFiles(sileroOutput, "*.wav")) File.Delete(wav);
             }
 
             string ollama = Path.Combine(portableAi, "Ollama");
