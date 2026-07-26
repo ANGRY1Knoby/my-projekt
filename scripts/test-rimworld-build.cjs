@@ -16,7 +16,11 @@ async function main() {
   const assemblyDir = path.join(root, '1.6', 'Assemblies');
   await fsp.rm(root, { recursive: true, force: true });
   await Promise.all([fsp.mkdir(sourceDir, { recursive: true }), fsp.mkdir(assemblyDir, { recursive: true })]);
-  await fsp.writeFile(path.join(sourceDir, 'MythosStoryDirector.cs'), bridgeSource('http://127.0.0.1:4173'), 'utf8');
+  const source = bridgeSource('http://127.0.0.1:4173');
+  if (!source.includes('rimworld-thought-memory') || !source.includes('rimworld-job')) throw new Error('Мост не содержит сбор мыслей и значимых действий NPC.');
+  if (!source.includes('speaker') || !source.includes('listener') || !source.includes('initiator')) throw new Error('Мост не сохраняет роли говорящего и собеседника.');
+  if (!source.includes('runInBackground')) throw new Error('Мост не включает фоновую работу при свёрнутой игре.');
+  await fsp.writeFile(path.join(sourceDir, 'MythosStoryDirector.cs'), source, 'utf8');
   const result = await buildWithCsc(sourceDir, assemblyDir, managed, compiler);
   if (!result.success) throw new Error(result.message);
   process.stdout.write(`${JSON.stringify({ ok: true, gamePath: game.gamePath, dll: path.join(assemblyDir, 'MythosStoryDirector.dll') })}\n`);

@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
 
 const PORT = 4173;
 const MAN_AI_PORT = 11435;
@@ -13,6 +13,7 @@ const MAN_AI_BASE_URL = `http://127.0.0.1:${MAN_AI_PORT}`;
 let mainWindow;
 let portableOllamaProcess;
 let mythosCore;
+let backgroundServiceBlocker = null;
 
 function readRuntimeConfig() {
   const candidates = [
@@ -44,6 +45,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,
     },
   });
   mainWindow.removeMenu();
@@ -123,6 +125,7 @@ ipcMain.handle('mythos:restart', () => {
 });
 
 app.whenReady().then(async () => {
+  backgroundServiceBlocker = powerSaveBlocker.start('prevent-app-suspension');
   const config = readRuntimeConfig();
   const portableRoot = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..');
   const portableData = path.join(portableRoot, 'PortableData');
@@ -191,6 +194,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (backgroundServiceBlocker !== null && powerSaveBlocker.isStarted(backgroundServiceBlocker)) powerSaveBlocker.stop(backgroundServiceBlocker);
+  backgroundServiceBlocker = null;
   mythosCore?.voiceManager?.close?.();
   if (portableOllamaProcess && portableOllamaProcess.exitCode === null) portableOllamaProcess.kill();
 });

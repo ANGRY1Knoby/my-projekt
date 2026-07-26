@@ -589,7 +589,8 @@ function renderNpcLife(npcLife, norland) {
   target.className = 'npc-life-feed';
   target.innerHTML = events.slice(0, 12).map((event) => {
     const actors = (event.actors || []).join(' · ');
-    return `<article class="${escapeHtml(event.severity || 'info')}"><span></span><div><small>${escapeHtml(worldEventType(event.type))} · ${escapeHtml(event.at ? formatTime(event.at) : 'сейчас')}</small><b>${escapeHtml(event.label || 'Событие персонажа')}</b><p>${escapeHtml(event.text || '')}</p>${actors ? `<em>${escapeHtml(actors)}</em>` : ''}</div></article>`;
+    const roles = event.speaker && event.listener ? `${event.speaker} → ${event.listener}` : actors;
+    return `<article class="${escapeHtml(event.severity || 'info')}"><span></span><div><small>${escapeHtml(worldEventType(event.type))} · ${escapeHtml(event.at ? formatTime(event.at) : 'сейчас')}</small><b>${escapeHtml(event.label || 'Событие персонажа')}</b><p>${escapeHtml(event.text || '')}</p>${roles ? `<em>${escapeHtml(roles)}</em>` : ''}</div></article>`;
   }).join('');
 }
 
@@ -600,7 +601,7 @@ function countNpcEventTypes(events) {
     else if (['social-relation', 'social-shift'].includes(event.type)) result.social += 1;
     else if (event.type === 'dialogue') result.dialogue += 1;
     else if (event.type === 'life-event') result.life += 1;
-    else if (event.type === 'mental-state') result.mental += 1;
+    else if (['mental-state', 'thought'].includes(event.type)) result.mental += 1;
   }
   return result;
 }
@@ -643,7 +644,7 @@ function renderDashboardEvents(events, connected = true) {
   events.forEach((event) => {
     if (['health-condition', 'medical-incident', 'pawn-downed'].includes(event.type)) groups.health += 1;
     else if (['social-relation', 'social-shift', 'dialogue'].includes(event.type)) groups.social += 1;
-    else if (event.type === 'mental-state') groups.mental += 1;
+    else if (['mental-state', 'thought'].includes(event.type)) groups.mental += 1;
     else groups.other += 1;
   });
   const metric = (valueToSet) => connected ? valueToSet : '—';
@@ -1184,7 +1185,7 @@ function updateRangeVisual(range, output) { const min = Number(range.min || 0), 
 async function api(url, options = {}) { const init = { ...options, headers: { ...(options.headers || {}) } }; if (options.body && typeof options.body !== 'string') { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(options.body); } const response = await fetch(url, init); const result = await response.json().catch(() => ({})); if (!response.ok) throw new Error(result.detail || result.error || `HTTP ${response.status}`); return result; }
 function showToast(title, message, isError = false) { const toast = document.createElement('div'); toast.className = `toast${isError ? ' error' : ''}`; const dot = document.createElement('i'), copy = document.createElement('div'), heading = document.createElement('b'), body = document.createElement('p'); heading.textContent = title; body.textContent = message; copy.append(heading, body); toast.append(dot, copy); document.querySelector('#toastRegion').appendChild(toast); setTimeout(() => toast.remove(), 5200); }
 function shortIncident(value) { return ({ None: '—', TraderCaravanArrival: 'TR', ResourcePodCrash: 'RP', WandererJoin: 'WJ', RaidEnemy: 'RD', ManhunterPack: 'MH', RefugeePodCrash: 'RF' })[value] || 'EV'; }
-function worldEventType(value) { return ({ letter: 'ПИСЬМО', message: 'СООБЩЕНИЕ', 'health-condition': 'ЗДОРОВЬЕ', 'medical-incident': 'МЕДИЦИНА', 'social-relation': 'ОТНОШЕНИЯ', 'social-shift': 'МНЕНИЕ', 'mental-state': 'ПСИХИКА', 'pawn-downed': 'СОСТОЯНИЕ', 'life-event': 'ЖИЗНЬ NPC', event: 'СОБЫТИЕ МИРА', 'world-state': 'МИР', dialogue: 'ДИАЛОГ' })[value] || 'СОБЫТИЕ'; }
+function worldEventType(value) { return ({ letter: 'ПИСЬМО', message: 'СООБЩЕНИЕ', 'health-condition': 'ЗДОРОВЬЕ', 'medical-incident': 'МЕДИЦИНА', 'social-relation': 'ОТНОШЕНИЯ', 'social-shift': 'МНЕНИЕ', 'mental-state': 'ПСИХИКА', thought: 'МЫСЛЬ', 'pawn-downed': 'СОСТОЯНИЕ', 'life-event': 'ЖИЗНЬ NPC', event: 'СОБЫТИЕ МИРА', 'world-state': 'МИР', dialogue: 'ДИАЛОГ' })[value] || 'СОБЫТИЕ'; }
 function formatTime(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? 'сейчас' : date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 function formatWealth(value) { const n = Number(value || 0); if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')}m`; if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')}k`; return String(n); }
 function formatBytes(valueToSet) { const bytes = Math.max(0, Number(valueToSet) || 0); if (bytes < 1024) return `${bytes} Б`; if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1).replace('.', ',')} КБ`; if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} МБ`; return `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ`; }

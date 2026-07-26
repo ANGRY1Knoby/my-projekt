@@ -15,6 +15,7 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 1024 * 1024;
+const LIVE_CONNECTION_GRACE_MS = 120_000;
 
 loadEnvFile(path.join(ROOT, '.env.local'));
 loadEnvFile(path.join(ROOT, '.env'));
@@ -32,6 +33,7 @@ const norlandAdapter = new NorlandAdapter({ onObservations: handleNorlandObserva
 const liveGameSessions = new Map();
 const pendingGameDecisions = new Map();
 const directorJobs = new Map();
+const pendingDirectorContexts = new Map();
 
 const DIRECTOR_INCIDENTS = [
   'None', 'TraderCaravanArrival', 'ResourcePodCrash', 'WandererJoin', 'RaidEnemy', 'ManhunterPack', 'RefugeePodCrash',
@@ -162,7 +164,7 @@ const server = http.createServer(async (req, res) => {
       const lastSeenAt = project.state?.lastTelemetryAt || runtime.lastTelemetryAt;
       const ageMs = lastSeenAt ? Date.now() - Date.parse(lastSeenAt) : Infinity;
       runtime.liveState = {
-        connected: ageMs < 30_000,
+        connected: ageMs < LIVE_CONNECTION_GRACE_MS,
         phase: project.state?.live?.phase || 'waiting',
         game: project.state?.live?.game || runtime.connectedGame || '',
         lastSeenAt: lastSeenAt || null,
@@ -214,7 +216,7 @@ const server = http.createServer(async (req, res) => {
       const input = await readJson(req);
       const project = await projectStore.get();
       const lastSeenAt = project.state?.lastTelemetryAt;
-      const connected = lastSeenAt && Date.now() - Date.parse(lastSeenAt) < 30_000;
+      const connected = lastSeenAt && Date.now() - Date.parse(lastSeenAt) < LIVE_CONNECTION_GRACE_MS;
       if (!connected || !project.state?.telemetry) return json(res, 409, { error: 'Игра не подключена. Состояние нельзя вводить вручную — запустите мир и дождитесь отметки LIVE.' });
       const telemetry = sanitizeTelemetry(project.state.telemetry);
       const manual = sanitizeManualEvent(input);
@@ -516,7 +518,22 @@ async function maybeNarrateDecision(decision, projectId) {
 }
 
 function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events, source }) {
-  if (directorJobs.has(projectId)) return false;
+  if (directorJobs.has(projectId)) {
+    const previous = pendingDirectorContexts.get(projectId);
+    const mergedEvents = [...new Map([
+      ...((previous?.events || []).map((event) => [event.id, event])),
+      ...((events || []).map((event) => [event.id, event])),
+    ]).values()].slice(-20);
+    pendingDirectorContexts.set(projectId, {
+      projectId,
+      telemetry,
+      preferences,
+      useAi,
+      events: mergedEvents,
+      source: events?.length ? source : (previous?.source || source),
+    });
+    return false;
+  }
   const job = (async () => {
     const memory = await projectStore.context(12, projectId);
     memory.currentGameEvents = events;
@@ -527,7 +544,14 @@ function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events,
     await maybeNarrateDecision(decision, projectId);
   })()
     .catch((error) => console.warn(`Фоновый ИИ-директор: ${error.message}`))
-    .finally(() => directorJobs.delete(projectId));
+    .finally(() => {
+      directorJobs.delete(projectId);
+      const pending = pendingDirectorContexts.get(projectId);
+      if (pending) {
+        pendingDirectorContexts.delete(projectId);
+        scheduleDirectorJob(pending);
+      }
+    });
   directorJobs.set(projectId, job);
   return true;
 }
@@ -696,6 +720,9 @@ function sanitizeGameEvents(value) {
     source: cleanText(item?.source, 'rimworld-mod', 100),
     subjectId: cleanText(item?.subjectId, '', 80),
     relatedPawnId: cleanText(item?.relatedPawnId, '', 80),
+    speaker: cleanText(item?.speaker, '', 80),
+    listener: cleanText(item?.listener, '', 80),
+    topic: cleanText(item?.topic, item?.label || '', 160),
     at: cleanText(item?.at, '', 60) || undefined,
   })).filter((item) => item.text);
 }
@@ -768,12 +795,12 @@ function buildGameAnalytics(project, worldEvents = [], liveState = {}) {
     }
   }
   const events = (Array.isArray(worldEvents) ? worldEvents : []).filter((event) => event?.text);
-  const lifeTypes = new Set(['health-condition', 'medical-incident', 'pawn-downed', 'mental-state', 'social-relation', 'social-shift', 'dialogue', 'life-event']);
+  const lifeTypes = new Set(['health-condition', 'medical-incident', 'pawn-downed', 'mental-state', 'social-relation', 'social-shift', 'dialogue', 'thought', 'life-event']);
   const npcEvents = events.filter((event) => lifeTypes.has(event.type) || (event.actors || []).length);
   const breakdown = { health: 0, social: 0, dialogue: 0, life: 0, mental: 0 };
   for (const event of npcEvents) {
     if (['health-condition', 'medical-incident', 'pawn-downed'].includes(event.type)) breakdown.health += 1;
-    else if (event.type === 'mental-state') breakdown.mental += 1;
+    else if (['mental-state', 'thought'].includes(event.type)) breakdown.mental += 1;
     else if (event.type === 'dialogue') breakdown.dialogue += 1;
     else if (event.type === 'life-event') breakdown.life += 1;
     else if (['social-relation', 'social-shift'].includes(event.type)) breakdown.social += 1;
@@ -861,15 +888,15 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
   const observedEvents = Array.isArray(memory.currentGameEvents)
     ? memory.currentGameEvents.filter((event) => event?.text)
     : [];
-  if (!preferences.manualRequest && observedEvents.length) {
-    return createObservedFactDecision(telemetry, preferences, observedEvents);
-  }
+  const ground = (decision) => (!preferences.manualRequest && observedEvents.length
+    ? groundObservedDecision(decision, telemetry, preferences, observedEvents, memory)
+    : decision);
   const errors = [];
   if (useAi && ['auto', 'ollama'].includes(preferences.provider)) {
     try {
       const ollama = await getOllamaStatus();
       if (!ollama.available) throw new Error('локальное ядро MAN.AI не отвечает');
-      return await requestOllamaDecision(telemetry, preferences, memory, ollama.models);
+      return ground(await requestOllamaDecision(telemetry, preferences, memory, ollama.models));
     } catch (error) {
       errors.push(`Ollama: ${error.message}`);
       console.warn(`Ollama недоступен: ${error.message}`);
@@ -877,13 +904,15 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
   }
   if (useAi && ['auto', 'openai'].includes(preferences.provider) && process.env.OPENAI_API_KEY) {
     try {
-      return await requestOpenAIDecision(telemetry, preferences, memory);
+      return ground(await requestOpenAIDecision(telemetry, preferences, memory));
     } catch (error) {
       errors.push(`OpenAI: ${error.message}`);
       console.warn(`OpenAI недоступен: ${error.message}`);
     }
   }
-  const fallback = createFallbackDecision(telemetry, preferences, memory);
+  const fallback = !preferences.manualRequest && observedEvents.length
+    ? createObservedFactDecision(telemetry, preferences, observedEvents, memory)
+    : createFallbackDecision(telemetry, preferences, memory);
   if (preferences.observationOnly) {
     fallback.incidentDef = 'None';
     fallback.weatherDef = 'None';
@@ -896,39 +925,292 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
   return fallback;
 }
 
-function createObservedFactDecision(telemetry, preferences, events) {
-  const primary = events.reduce((latest, event) => (
-    Number(event?.tick || 0) > Number(latest?.tick || 0) ? event : latest
-  ), events[events.length - 1]);
-  const actors = [...new Set((primary.actors || []).map((actor) => String(actor || '').trim()).filter(Boolean))];
-  const fact = cleanText(primary.text, primary.label || 'В игре зафиксировано новое событие.', 900);
-  const missingActors = actors.filter((actor) => !fact.toLocaleLowerCase('ru').includes(actor.toLocaleLowerCase('ru')));
-  const participants = missingActors.length ? ` Участники: ${missingActors.join(', ')}.` : '';
-  const frames = {
-    'frontier-noir': 'На краю мира даже короткий эпизод становится частью общей памяти.',
-    'dynasty-drama': 'Именно из таких встреч складывается личная история поселения.',
-    'political-fantasy': 'Здесь слова, здоровье и отношения имеют не меньший вес, чем стены и оружие.',
-    'arctic-horror': 'Среди долгой тишины колонии этот эпизод не остался незамеченным.',
-    'epic-chronicle': 'Так ещё одна точная строка вошла в летопись поселения.',
-    'space-opera': 'Этот человеческий эпизод стал частью общей хроники экспедиции.',
-    'grim-survival': 'Это не легенда и не предчувствие, а факт, с которым колония живёт сейчас.',
-    'absurd-cosmos': 'Мир внёс это в журнал без пояснений, зато совершенно официально.',
-  };
-  const narration = `${fact}${participants} ${frames[preferences.style] || frames['frontier-noir']}`;
+function createObservedFactDecision(telemetry, preferences, events, memory = {}) {
+  const primary = selectPrimaryObservedEvent(events);
+  const roles = eventRoles(primary);
+  const actors = roles.actors;
+  const narration = buildObservedNarration(primary, telemetry, preferences, events, memory);
   const social = ['dialogue', 'social-relation', 'social-shift', 'life-event'].includes(primary.type) || actors.length > 1;
   return normalizeDecision({
     eventId: `observed-${primary.id || Date.now().toString(36)}`,
-    title: primary.label || 'Новое событие мира',
+    title: observedEventTitle(primary, roles),
     category: social ? 'social' : (primary.severity === 'critical' ? 'disaster' : 'mystery'),
     incidentDef: 'None',
     weatherDef: 'None',
     severity: primary.severity === 'critical' ? 8 : (primary.severity === 'warning' ? 5 : 3),
     delaySeconds: 0,
     narration,
-    rationale: `Озвучен только свежий факт из ${primary.source || 'игрового журнала'}; новые действия, причины и последствия не добавлялись.`,
+    rationale: `Свежий факт из ${primary.source || 'игрового журнала'} связан с состоянием участников и недавней памятью мира. Возможная реплика является художественной реконструкцией, а не новым игровым фактом.`,
     shouldFire: false,
     points: 0,
   }, 'observed-fact');
+}
+
+const NARRATION_CLICHES = [
+  'На краю мира даже короткий эпизод становится частью общей памяти',
+  'Именно из таких встреч складывается личная история поселения',
+  'Так ещё одна точная строка вошла в летопись поселения',
+  'Этот человеческий эпизод стал частью общей хроники экспедиции',
+];
+
+function groundObservedDecision(decision, telemetry, preferences, events, memory) {
+  const primary = selectPrimaryObservedEvent(events);
+  const roles = eventRoles(primary);
+  let narration = removeNarrationCliches(cleanText(decision?.narration, '', 1200));
+  const requiredNames = primary.type === 'dialogue'
+    ? [roles.speaker, roles.listener].filter(Boolean)
+    : roles.actors.slice(0, 2);
+  const topic = cleanText(primary.topic || primary.label, '', 160);
+  const missingName = requiredNames.some((name) => !includesText(narration, name));
+  const missingTopic = primary.type === 'dialogue' && topic && !includesTopic(narration, topic);
+  let rolePrefixed = false;
+  if (!narration || narration.length < 60) {
+    narration = buildObservedNarration(primary, telemetry, preferences, events, memory);
+  } else if (missingName || missingTopic) {
+    narration = `${eventRoleLead(primary, roles)} ${narration}`;
+    rolePrefixed = true;
+  }
+  const relatedContext = findRelevantContext(primary, events, memory, roles);
+  if (primary.type === 'dialogue' && relatedContext && !mentionsContext(narration, relatedContext, roles)) {
+    narration = `${rolePrefixed ? '' : `${eventRoleLead(primary, roles)} `}Недавний факт, который влияет на этот разговор: ${trimSentence(relatedContext.text, 240)} ${narration}`;
+  }
+  narration = removeNarrationCliches(narration);
+  if (isRepeatedNarration(narration, memory?.recentEvents)) {
+    narration = buildObservedNarration(primary, telemetry, preferences, events, memory);
+  }
+  return {
+    ...decision,
+    title: observedEventTitle(primary, roles),
+    category: ['dialogue', 'social-relation', 'social-shift', 'life-event', 'thought'].includes(primary.type)
+      ? 'social'
+      : (primary.severity === 'critical' ? 'disaster' : decision.category),
+    incidentDef: 'None',
+    weatherDef: 'None',
+    shouldFire: false,
+    points: 0,
+    delaySeconds: 0,
+    narration: cleanText(narration, buildObservedNarration(primary, telemetry, preferences, events, memory), 1200),
+    rationale: cleanText(
+      `${decision?.rationale || ''} Рассказ привязан к свежему событию ${primary.id || primary.type}; имена и роли участников проверены ядром.`,
+      'Рассказ привязан к свежему игровому факту; имена и роли участников проверены ядром.',
+      600,
+    ),
+  };
+}
+
+function buildObservedNarration(primary, telemetry, preferences, events, memory) {
+  const roles = eventRoles(primary);
+  const context = findRelevantContext(primary, events, memory, roles);
+  const resident = findResidentContext(telemetry, roles.speaker || roles.actors[0]);
+  if (primary.type === 'dialogue') {
+    const intro = eventRoleLead(primary, roles);
+    const contextLine = context
+      ? `Повод у разговора уже есть: ${trimSentence(context.text, 260)}`
+      : residentContextLine(resident, telemetry);
+    const quote = contextualDialogueQuote(primary, context, resident, telemetry, preferences.style).replace(/[.!?…]+$/u, '');
+    return `${intro} ${contextLine} «${quote}», — замечает ${roles.speaker || 'собеседник'}.`;
+  }
+
+  if (primary.type === 'thought') {
+    const actor = roles.speaker || roles.actors[0] || 'Один из жителей';
+    const topic = cleanText(primary.topic || primary.label, 'происходящем', 150);
+    const contextLine = context ? ` Недавний факт всё ещё рядом: ${trimSentence(context.text, 240)}` : '';
+    return `${actor} думает о том, что в журнале названо «${topic}».${contextLine} ${styleReflection(preferences.style, resident, telemetry)}`;
+  }
+
+  const fact = ensureActorNames(primary.text, roles.actors);
+  const contextLine = context ? ` Это отзывается в недавнем событии: ${trimSentence(context.text, 240)}` : '';
+  return `${fact}${contextLine} ${styleReflection(preferences.style, resident, telemetry)}`;
+}
+
+function selectPrimaryObservedEvent(events) {
+  const priorities = {
+    dialogue: 90,
+    'medical-incident': 80,
+    'pawn-downed': 78,
+    thought: 70,
+    'mental-state': 68,
+    'social-shift': 64,
+    'social-relation': 62,
+    'life-event': 58,
+    'health-condition': 55,
+    letter: 40,
+    message: 30,
+  };
+  return (events || []).reduce((best, event) => {
+    if (!best) return event;
+    const tickDelta = Number(event?.tick || 0) - Number(best?.tick || 0);
+    if (tickDelta !== 0) return tickDelta > 0 ? event : best;
+    const eventPriority = (priorities[event?.type] || 0) + (event?.severity === 'critical' ? 8 : (event?.severity === 'warning' ? 3 : 0));
+    const bestPriority = (priorities[best?.type] || 0) + (best?.severity === 'critical' ? 8 : (best?.severity === 'warning' ? 3 : 0));
+    return eventPriority >= bestPriority ? event : best;
+  }, null);
+}
+
+function eventRoles(event) {
+  const actors = [...new Set([
+    cleanText(event?.speaker, '', 80),
+    cleanText(event?.listener, '', 80),
+    ...(Array.isArray(event?.actors) ? event.actors.map((actor) => cleanText(actor, '', 80)) : []),
+  ].filter(Boolean))];
+  const speaker = cleanText(event?.speaker, event?.type === 'dialogue' ? actors[0] : '', 80);
+  const listener = cleanText(event?.listener, event?.type === 'dialogue' ? actors.find((actor) => actor !== speaker) || '' : '', 80);
+  return { actors, speaker, listener };
+}
+
+function eventRoleLead(event, roles = eventRoles(event)) {
+  const topic = cleanText(event?.topic || event?.label, 'последних событиях', 160);
+  if (event?.type === 'dialogue' && roles.speaker && roles.listener) {
+    return `${roles.speaker} начинает разговор; собеседник — ${roles.listener}. Тема — «${topic}».`;
+  }
+  if (event?.type === 'dialogue' && roles.speaker) {
+    return `${roles.speaker} вслух говорит на тему «${topic}».`;
+  }
+  if (roles.actors.length >= 2) return `${roles.actors[0]} и ${roles.actors[1]} оказываются в центре события «${topic}».`;
+  if (roles.actors.length === 1) return `${roles.actors[0]}: ${topic}.`;
+  return `${topic}.`;
+}
+
+function observedEventTitle(event, roles = eventRoles(event)) {
+  const label = cleanText(event?.label || event?.topic, 'Событие персонажей', 100);
+  if (event?.type === 'dialogue' && roles.speaker && roles.listener) return `${roles.speaker} → ${roles.listener}: ${label}`;
+  if (roles.actors[0]) return `${roles.actors[0]}: ${label}`;
+  return label;
+}
+
+function findRelevantContext(primary, currentEvents, memory, roles) {
+  const currentIds = new Set((currentEvents || []).map((event) => String(event?.id || '')).filter(Boolean));
+  const candidates = [
+    ...(currentEvents || []).filter((event) => event !== primary && event?.text),
+    ...((memory?.worldEvents || []).filter((event) => event?.text && !currentIds.has(String(event.id || '')))),
+  ];
+  let best = null;
+  let bestScore = -1;
+  for (const event of candidates.slice(0, 50)) {
+    const haystack = `${event.label || ''} ${event.text || ''} ${(event.actors || []).join(' ')}`.toLocaleLowerCase('ru');
+    let score = ['medical-incident', 'health-condition', 'pawn-downed', 'mental-state'].includes(event.type) ? 5 : 1;
+    for (const actor of roles.actors) if (actor && haystack.includes(actor.toLocaleLowerCase('ru'))) score += 8;
+    if (event.severity === 'critical') score += 3;
+    if (event.type === primary.type) score += 1;
+    if (score > bestScore) { best = event; bestScore = score; }
+  }
+  return best;
+}
+
+function findResidentContext(telemetry, name) {
+  const normalized = String(name || '').toLocaleLowerCase('ru');
+  return (telemetry?.colonistDetails || []).find((pawn) => String(pawn?.name || '').toLocaleLowerCase('ru') === normalized) || null;
+}
+
+function residentContextLine(resident, telemetry) {
+  if (resident?.conditions?.length) return `${resident.name} всё ещё живёт с последствиями: ${resident.conditions.slice(0, 2).join(', ')}.`;
+  if (Number(resident?.food) < 35) return `${resident.name} говорит на пустой желудок, а запасов еды примерно на ${Number(telemetry?.foodDays || 0)} дней.`;
+  if (Number(resident?.rest) < 35) return `${resident.name} почти не отдыхал, поэтому слова звучат острее обычного.`;
+  if (Number(resident?.mood) < 35) return `${resident.name} сейчас на грани, и обычная болтовня легко становится серьёзной.`;
+  if (Number(telemetry?.foodDays) < 4) return `В поселении остаётся еды примерно на ${Number(telemetry?.foodDays || 0)} дня, и это слышно даже в обычных разговорах.`;
+  return `Среднее настроение поселения сейчас ${Number(telemetry?.mood || 0)}%, поэтому даже обычный разговор показывает, насколько люди доверяют друг другу.`;
+}
+
+function contextualDialogueQuote(primary, context, resident, telemetry, style) {
+  const contextIsMedical = ['medical-incident', 'health-condition', 'pawn-downed'].includes(context?.type);
+  const pools = contextIsMedical ? {
+    'absurd-cosmos': ['У нас новый порядок: сначала бинты, потом героизм.', 'Похоже, осторожность снова объявили дефицитным ресурсом.'],
+    'political-fantasy': ['Клятвы о товариществе стоят ровно столько, сколько помощь раненому.', 'Верность измеряют не речами, а тем, кто остаётся рядом после крови.'],
+    'dynasty-drama': ['После такого начинаешь понимать, кого действительно можно назвать своим.', 'Мы запомним не рану, а тех, кто не отвернулся.'],
+    'grim-survival': ['Товарища узнают по тому, кто принесёт бинты, когда кончатся красивые слова.', 'Теперь каждому придётся делать больше и жаловаться тише.'],
+  } : {};
+  let options = pools[style];
+  if (!options && contextIsMedical) options = ['После такой раны слово «товарищ» уже не звучит пусто.', 'Нам стоит беречь друг друга: новых людей здесь взять неоткуда.'];
+  if (!options && Number(resident?.food) < 35) options = ['О товарищах проще говорить не на пустой желудок.', 'Если разговор затянется, пусть кто-нибудь хотя бы принесёт ужин.'];
+  if (!options && Number(resident?.rest) < 35) options = ['Если от меня ждут героизма, пусть сначала дадут поспать.', 'Даже верные товарищи становятся громкими после бессонной ночи.'];
+  if (!options && Number(telemetry?.foodDays) < 4) options = ['Скоро мы будем делить не истории, а последний ужин.', 'Пора говорить не только о дружбе, но и о том, чем кормить друзей.'];
+  if (!options) {
+    options = ({
+      'absurd-cosmos': ['Удивительно, сколько правды помещается в разговоре, который начался как пустая болтовня.', 'Главное в товарищах — вовремя понять, кто опять оставил всю работу остальным.'],
+      'political-fantasy': ['Сегодня это разговор о товарищах, а завтра — проверка того, кому здесь верят.', 'Верность начинается с малого: с того, кому говорят правду без свидетелей.'],
+      'dynasty-drama': ['Иногда о близких легче говорить другому человеку, чем признаться самому себе.', 'Мы называем их товарищами, пока один поступок не превращает это слово в обещание.'],
+      'grim-survival': ['Товарищ — это тот, чью работу подхватишь, когда он уже не сможет.', 'Красивые слова ничего не стоят, если утром никто не выйдет на смену.'],
+    })[style] || ['Порой обычная болтовня точнее любого отчёта показывает, кто кому здесь верит.', 'Товарищей узнают не по разговорам, а по тому, кто остаётся рядом после них.'];
+  }
+  return stableChoice(`${primary?.id || ''}|${style}|${context?.id || ''}`, options);
+}
+
+function styleReflection(style, resident, telemetry) {
+  const needs = residentContextLine(resident, telemetry);
+  const options = ({
+    'frontier-noir': ['На фронтире последствия поступка обычно говорят громче самого поступка.', 'Здесь мелочей нет: каждая слабость однажды становится чьей-то обязанностью.'],
+    'dynasty-drama': ['Теперь близким придётся решить, станет ли это поводом для заботы или новой обиды.', 'Так личное состояние одного человека меняет равновесие всей семьи поселения.'],
+    'political-fantasy': ['В поселении даже частная слабость быстро превращается в вопрос доверия и долга.', 'Тот, кто первым протянет руку, получит больше, чем благодарность: он получит верность.'],
+    'arctic-horror': ['В тишине такие перемены замечают раньше, чем осмеливаются назвать.', 'Поселение продолжает жить, но теперь в его привычном шуме слышится новая пауза.'],
+    'epic-chronicle': ['Летопись запомнит не только случившееся, но и то, кто принял на себя последствия.', 'Именно ответ жителей определит, каким станет следующий день поселения.'],
+    'space-opera': ['Для маленькой экспедиции состояние одного человека меняет расчёт всех остальных.', 'Теперь экипажу придётся перестроить не только работу, но и доверие.'],
+    'grim-survival': ['Теперь остальным придётся закрыть образовавшуюся брешь и продолжать работу.', 'В выживании сочувствие ценно только тогда, когда превращается в действие.'],
+    'absurd-cosmos': ['Поселение, как обычно, сделало вид, что всё под контролем; журнал событий тактично промолчал.', 'Мир снова выдал проблему без инструкции, зато с полной комплектацией последствий.'],
+  })[style] || [];
+  return stableChoice(`${resident?.name || ''}|${telemetry?.gameTick || ''}|${style}`, options.length ? options : [needs]);
+}
+
+function ensureActorNames(text, actors) {
+  let result = cleanText(text, 'В игре зафиксировано новое событие.', 900);
+  const missing = (actors || []).filter((actor) => !includesText(result, actor));
+  if (missing.length) result = `${missing.join(' и ')}: ${result}`;
+  return result;
+}
+
+function removeNarrationCliches(value) {
+  let result = String(value || '');
+  for (const phrase of NARRATION_CLICHES) result = result.replace(new RegExp(escapeRegExp(phrase), 'giu'), '');
+  return result.replace(/\s+/g, ' ').replace(/^[\s,.;:—-]+/u, '').trim();
+}
+
+function includesText(text, value) {
+  return String(text || '').toLocaleLowerCase('ru').includes(String(value || '').toLocaleLowerCase('ru'));
+}
+
+function includesTopic(text, topic) {
+  const words = String(topic || '').toLocaleLowerCase('ru').match(/[а-яёa-z]{4,}/giu) || [];
+  return !words.length || words.some((word) => includesText(text, word));
+}
+
+function mentionsContext(narration, context, roles) {
+  const ignored = new Set([
+    ...roles.actors.flatMap((name) => (String(name).toLocaleLowerCase('ru').match(/[а-яёa-z]{3,}/giu) || [])),
+    'теперь', 'сейчас', 'который', 'которая', 'поселение', 'помощь', 'момент', 'событие',
+  ]);
+  const keywords = (`${context?.label || ''} ${context?.text || ''}`.toLocaleLowerCase('ru').match(/[а-яёa-z]{4,}/giu) || [])
+    .filter((word) => !ignored.has(word));
+  return keywords.length ? keywords.some((word) => includesText(narration, word)) : true;
+}
+
+function isRepeatedNarration(narration, recentEvents) {
+  const current = narrationWordSet(narration);
+  if (current.size < 6) return false;
+  for (const event of (recentEvents || []).slice(0, 8)) {
+    const previous = narrationWordSet(event?.narration);
+    if (previous.size < 6) continue;
+    let overlap = 0;
+    for (const word of current) if (previous.has(word)) overlap += 1;
+    const similarity = overlap / Math.max(1, Math.min(current.size, previous.size));
+    if (similarity >= 0.72) return true;
+  }
+  return false;
+}
+
+function narrationWordSet(value) {
+  return new Set((String(value || '').toLocaleLowerCase('ru').match(/[а-яёa-z]{4,}/giu) || []).filter((word) => !['который', 'которая', 'поселение', 'поселения', 'сейчас', 'теперь'].includes(word)));
+}
+
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function trimSentence(value, limit) {
+  const text = cleanText(value, '', limit);
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+function stableChoice(seed, values) {
+  return values[Math.abs(hashCode(String(seed || ''))) % values.length];
 }
 
 async function requestOpenAIDecision(telemetry, preferences, memory = {}) {
@@ -955,6 +1237,10 @@ async function requestOpenAIDecision(telemetry, preferences, memory = {}) {
     'Если memory.currentGameEvents непуст, рассказывай именно об этих новых событиях. Прошлая хроника нужна только для причин и последствий.',
     'Для health-condition, medical-incident, pawn-downed, mental-state, social-relation и social-shift называй участников и конкретное изменение. Не придумывай виновного в травме: отделяй факт от предположения.',
     'Диалоги, дружба, вражда, любовь, болезнь, лечение, рождение, смерть, работа и личные переломы NPC — не фон. Если такой свежий факт есть, сделай его главным предметом narration и свяжи с жизнью поселения.',
+    'Для dialogue обязательно назови speaker и listener по именам и ясно скажи, кто обращается к кому. Используй topic, текущие потребности currentColonists и связанные прошлые worldEvents.',
+    'Для thought и life-event обязательно назови самого персонажа и цель действия, если она указана в actors. Не заменяй имена словами «поселенец» или «один из жителей».',
+    'Можно художественно реконструировать вероятную реплику, шутку или поддёвку в выбранном жанре, но нельзя превращать предположение в новый факт о смерти, травме, романе или предательстве. Опирайся на уже зафиксированные события.',
+    'Не используй фразы «На краю мира даже короткий эпизод становится частью общей памяти», «ещё одна строка летописи» и другие универсальные концовки. Каждая реплика должна содержать конкретный предмет разговора.',
     preferences.observationOnly ? 'Ты описываешь Norland: incidentDef и weatherDef всегда None, shouldFire всегда false.' : `Разрешённые incidentDef: ${allowedIncidents.join(', ')}. Разрешённые weatherDef: ${allowedWeather.join(', ')}. None означает отсутствие соответствующего действия.`,
     preferences.manualRequest ? `Это отдельный запрос игрока: «${preferences.manualRequest}». Впиши его в причинно-следственную линию текущего мира; не переписывай телеметрию и не выдавай запрос за уже произошедший факт.` : '',
     preferences.requestedIncident !== 'None' ? `Для этого запроса верни incidentDef=${preferences.requestedIncident}.` : '',
@@ -1051,6 +1337,10 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
     'Снимок при загрузке — только исходная точка. Старые события не выдавай за новые. Если currentGameEvents непуст, narration должен описывать именно их.',
     'Здоровье, потеря частей тела, болезни, психика, прямые отношения и резкие изменения мнения — самостоятельные сюжетные факты. Называй участников; не приписывай медицинскую ошибку конкретному врачу без такого факта в событии.',
     'Диалоги и личная жизнь NPC равноправны набегам и ресурсам: при свежем разговоре, дружбе, вражде, любви, болезни, лечении, рождении, смерти или личном переломе строй narration прежде всего вокруг персонажей.',
+    'У dialogue поля speaker и listener задают точные роли. Всегда назови обоих по именам и скажи, кто говорит кому. Поле topic — исходная тема разговора.',
+    'У thought и life-event всегда называй персонажа и цель действия из actors; не обезличивай их словами «кто-то» или «поселенец».',
+    'Разрешена правдоподобная художественная реплика, шутка или поддёвка, если она вытекает из currentColonists и прошлых worldEvents. Не придумывай новую травму, смерть, роман или предательство.',
+    'Запрещены повторяющиеся универсальные фразы вроде «На краю мира даже короткий эпизод становится частью общей памяти» и «ещё одна строка летописи». Говори о конкретных людях, нуждах и последствиях.',
     `Манера рассказчика: ${storyStyleDescription(preferences.style)} Напряжение ${preferences.tension}/100, милосердие ${preferences.mercy}/100.`,
     'narration: 2–4 выразительных предложения для немедленной озвучки. rationale: короткое объяснение решения.',
     preferences.observationOnly
