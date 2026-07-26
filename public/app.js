@@ -867,7 +867,13 @@ function configureVoiceOptions() {
   const voice = document.querySelector('#voiceSelect');
   model.disabled = engine === 'system';
   if (engine === 'system') return loadSystemVoices();
-  if (engine === 'cosyvoice') {
+  if (engine === 'silero') {
+    const sileroEngine = appState.voiceCatalog?.engines?.find((item) => item.id === 'silero');
+    model.innerHTML = '<option value="v5_5_ru">Silero v5.5 RU · автоударения</option>';
+    voice.innerHTML = (sileroEngine?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
+    if (!voice.options.length) voice.innerHTML = '<option value="">Модель Silero не установлена</option>';
+    setText('#voiceNote', 'Три человечных женских голоса работают полностью локально. Silero автоматически расставляет ударения, различает омографы и восстанавливает букву «ё» по контексту.');
+  } else if (engine === 'cosyvoice') {
     const cosyEngine = appState.voiceCatalog?.engines?.find((item) => item.id === 'cosyvoice');
     const models = cosyEngine?.models || ['Fun-CosyVoice3-0.5B-2512'];
     model.innerHTML = models.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
@@ -983,7 +989,7 @@ async function speak(text, trigger) {
     const realtime = document.querySelector('#realtimeVoiceToggle').checked;
     showToast('Готовлю голос', engine === 'cosyvoice'
       ? (realtime ? 'Выбираю быстрый нейроголос, чтобы реплика прозвучала вовремя.' : 'Использую полностью локальную CosyVoice в режиме качества.')
-      : 'Отправляю короткий запрос нейроголосу.');
+      : (engine === 'silero' ? 'Использую локальный женский нейроголос с автоматическими ударениями.' : 'Отправляю короткий запрос нейроголосу.'));
     const result = await api('/api/voice/synthesize', { method: 'POST', body: { text: text.trim(), projectId: appState.projects?.activeProjectId, latencyMode: 'interactive', ...voiceSettings() } });
     const audio = new Audio(result.audioUrl); appState.currentAudio = audio;
     audio.onended = () => finishSpeaking(trigger); audio.onerror = () => finishSpeaking(trigger);

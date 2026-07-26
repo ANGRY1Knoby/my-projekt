@@ -1,0 +1,10 @@
+Silero TTS v5_5_ru
+
+Copyright © Silero Team and contributors.
+Model and project: https://github.com/snakers4/silero-models
+Direct model source: https://models.silero.ai/models/tts/ru/v5_5_ru.pt
+
+Silero TTS models are distributed for non-commercial use under the
+Creative Commons Attribution-NonCommercial 4.0 International license
+(CC BY-NC 4.0). See the official licensing page before commercial use:
+https://github.com/snakers4/silero-models/wiki/Licensing-and-Tiers

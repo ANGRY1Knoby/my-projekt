@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 
 async function main() {
   const root = path.resolve(__dirname, '..');
@@ -31,6 +31,9 @@ async function main() {
   const piperSource = path.join(app, 'PortableAI', 'Piper');
   if (!fs.existsSync(piperSource)) throw new Error('В portable-сборке отсутствует Piper.');
   await fsp.cp(piperSource, path.join(staging, 'PortableAI', 'Piper'), { recursive: true, force: true });
+  const sileroSource = path.join(app, 'PortableAI', 'Silero');
+  if (!fs.existsSync(path.join(sileroSource, 'v5_5_ru.pt'))) throw new Error('В portable-сборке отсутствует Silero v5.5 RU.');
+  await fsp.cp(sileroSource, path.join(staging, 'PortableAI', 'Silero'), { recursive: true, force: true });
   await fsp.mkdir(path.join(staging, 'PortableData'), { recursive: true });
   await fsp.copyFile(path.join(app, 'PortableData', 'settings.env.example'), path.join(staging, 'PortableData', 'settings.env.example'));
 
