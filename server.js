@@ -29,6 +29,7 @@ let pendingNarration = null;
 const norlandAdapter = new NorlandAdapter({ onObservations: handleNorlandObservations });
 const liveGameSessions = new Map();
 const pendingGameDecisions = new Map();
+const directorJobs = new Map();
 
 const DIRECTOR_INCIDENTS = [
   'None', 'TraderCaravanArrival', 'ResourcePodCrash', 'WandererJoin', 'RaidEnemy', 'ManhunterPack', 'RefugeePodCrash',
@@ -54,8 +55,6 @@ const runtime = {
   history: [],
   liveState: { connected: false, phase: 'waiting', game: '', lastSeenAt: null, sessionId: '' },
 };
-
-projectReady.then(() => voiceManager.warmup()).catch((error) => console.warn(`Фоновый прогрев CosyVoice пропущен: ${error.message}`));
 
 const gameCatalog = [
   {
@@ -243,15 +242,18 @@ const server = http.createServer(async (req, res) => {
       const saveId = String(input.saveId || '').slice(0, 500);
       const sessionId = String(input.sessionId || 'legacy-session').slice(0, 100);
       const events = sanitizeGameEvents(input.events);
-      let telemetry = sanitizeTelemetry({ ...(input.telemetry || input), recentGameEvents: [], gameTick: input.gameTick });
-      const boundProject = await projectStore.resolveForSave(game, saveId, telemetry.colonyName);
+      const incomingTelemetry = input.telemetry || input;
+      const telemetryPreview = sanitizeTelemetry({ ...incomingTelemetry, recentGameEvents: [], gameTick: input.gameTick });
+      const boundProject = await projectStore.resolveForSave(game, saveId, telemetryPreview.colonyName);
+      const telemetryBase = input.partial ? (boundProject.state?.telemetry || runtime.telemetry || {}) : {};
+      let telemetry = sanitizeTelemetry({ ...telemetryBase, ...incomingTelemetry, recentGameEvents: [], gameTick: input.gameTick });
       const sessionKey = `${game.toLowerCase()}|${saveId}|${sessionId}`;
       const previousSession = liveGameSessions.get(sessionKey);
       const baseline = input.phase === 'baseline' || !previousSession;
       const recentEvents = baseline ? [] : [...new Map([...(previousSession?.events || []), ...events].map((event) => [event.id, event])).values()].slice(-20);
-      telemetry = sanitizeTelemetry({ ...(input.telemetry || input), recentGameEvents: recentEvents, gameTick: input.gameTick });
+      telemetry = sanitizeTelemetry({ ...telemetryBase, ...incomingTelemetry, recentGameEvents: recentEvents, gameTick: input.gameTick });
       if (!baseline && events.length) await projectStore.recordGameEvents(events, game, boundProject.id);
-      liveGameSessions.set(sessionKey, { lastSeenAt: Date.now(), projectId: boundProject.id, events: recentEvents });
+      liveGameSessions.set(sessionKey, { lastSeenAt: Date.now(), projectId: boundProject.id, events: recentEvents, telemetry });
       runtime.telemetry = telemetry;
       runtime.lastTelemetryAt = new Date().toISOString();
       runtime.connectedGame = game;
@@ -272,13 +274,22 @@ const server = http.createServer(async (req, res) => {
         activeStyle: currentProject.settings.directorStyle || currentProject.settings.voiceStyle,
       });
       const preferences = preferencesFromSettings(currentProject.settings, input.preferences || {});
-      const memory = await projectStore.context(12, boundProject.id);
-      memory.currentGameEvents = events;
-      memory.currentColonists = telemetry.colonistDetails;
-      const decision = await createDirectorDecision(telemetry, preferences, input.useAi !== false, memory);
-      await rememberDecision(decision, telemetry, events.length ? 'rimworld-live-event' : 'rimworld-current-state', boundProject.id);
-      maybeNarrateDecision(decision, boundProject.id).catch((error) => console.warn(`Автоозвучка: ${error.message}`));
-      return json(res, 200, { ok: true, decision, phase: 'live', activeStyle: preferences.style });
+      const scheduled = scheduleDirectorJob({
+        projectId: boundProject.id,
+        telemetry,
+        preferences,
+        useAi: input.useAi !== false,
+        events,
+        source: events.length ? 'rimworld-live-event' : 'rimworld-current-state',
+      });
+      return json(res, 200, {
+        ok: true,
+        decision: null,
+        processing: scheduled,
+        waiting: scheduled ? 'director-processing' : 'director-already-processing',
+        phase: 'live',
+        activeStyle: preferences.style,
+      });
     }
 
     if (url.pathname === '/api/voice/catalog' && req.method === 'GET') {
@@ -502,6 +513,23 @@ async function maybeNarrateDecision(decision, projectId) {
   }
 }
 
+function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events, source }) {
+  if (directorJobs.has(projectId)) return false;
+  const job = (async () => {
+    const memory = await projectStore.context(12, projectId);
+    memory.currentGameEvents = events;
+    memory.currentColonists = telemetry.colonistDetails;
+    const decision = await createDirectorDecision(telemetry, preferences, useAi, memory);
+    await rememberDecision(decision, telemetry, source, projectId);
+    if (!pendingGameDecisions.has(projectId)) pendingGameDecisions.set(projectId, decision);
+    await maybeNarrateDecision(decision, projectId);
+  })()
+    .catch((error) => console.warn(`Фоновый ИИ-директор: ${error.message}`))
+    .finally(() => directorJobs.delete(projectId));
+  directorJobs.set(projectId, job);
+  return true;
+}
+
 async function handleNorlandObservations(observations) {
   await projectReady;
   const identity = observations.find((item) => item.saveId) || norlandAdapter.status();
@@ -534,7 +562,7 @@ async function handleNorlandObservations(observations) {
     await projectStore.recordTelemetry(telemetry, project.id, { sessionId: 'norland-observer', phase: 'live', game: 'Norland' });
     const preferences = sanitizePreferences({
       provider: 'auto',
-      ollamaModel: 'qwen3:14b',
+      ollamaModel: 'qwen3:4b',
       style: project.settings.voiceStyle,
       tension: telemetry.storytellerPressure,
       mercy: 50,
@@ -592,7 +620,7 @@ function sanitizePreferences(value) {
     mercy: clampNumber(value.mercy, 0, 100, 42),
     model: allowedModels.includes(value.model) ? value.model : (process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
     provider: ['auto', 'ollama', 'openai', 'offline'].includes(value.provider) ? value.provider : 'auto',
-    ollamaModel: cleanText(value.ollamaModel, process.env.OLLAMA_MODEL || 'qwen3:14b', 100),
+    ollamaModel: cleanText(value.ollamaModel, process.env.OLLAMA_MODEL || 'qwen3:4b', 100),
     observationOnly: Boolean(value.observationOnly),
     manualRequest: cleanText(value.manualRequest, '', 700),
     requestedIncident: DIRECTOR_INCIDENTS.includes(value.requestedIncident) ? value.requestedIncident : 'None',
@@ -828,6 +856,12 @@ function inferObservedOpinion(event) {
 }
 
 async function createDirectorDecision(telemetry, preferences, useAi, memory = {}) {
+  const observedEvents = Array.isArray(memory.currentGameEvents)
+    ? memory.currentGameEvents.filter((event) => event?.text)
+    : [];
+  if (!preferences.manualRequest && observedEvents.length) {
+    return createObservedFactDecision(telemetry, preferences, observedEvents);
+  }
   const errors = [];
   if (useAi && ['auto', 'ollama'].includes(preferences.provider)) {
     try {
@@ -858,6 +892,41 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
     fallback.providerWarning = errors.join(' · ');
   }
   return fallback;
+}
+
+function createObservedFactDecision(telemetry, preferences, events) {
+  const primary = events.reduce((latest, event) => (
+    Number(event?.tick || 0) > Number(latest?.tick || 0) ? event : latest
+  ), events[events.length - 1]);
+  const actors = [...new Set((primary.actors || []).map((actor) => String(actor || '').trim()).filter(Boolean))];
+  const fact = cleanText(primary.text, primary.label || 'В игре зафиксировано новое событие.', 900);
+  const missingActors = actors.filter((actor) => !fact.toLocaleLowerCase('ru').includes(actor.toLocaleLowerCase('ru')));
+  const participants = missingActors.length ? ` Участники: ${missingActors.join(', ')}.` : '';
+  const frames = {
+    'frontier-noir': 'На краю мира даже короткий эпизод становится частью общей памяти.',
+    'dynasty-drama': 'Именно из таких встреч складывается личная история поселения.',
+    'political-fantasy': 'Здесь слова, здоровье и отношения имеют не меньший вес, чем стены и оружие.',
+    'arctic-horror': 'Среди долгой тишины колонии этот эпизод не остался незамеченным.',
+    'epic-chronicle': 'Так ещё одна точная строка вошла в летопись поселения.',
+    'space-opera': 'Этот человеческий эпизод стал частью общей хроники экспедиции.',
+    'grim-survival': 'Это не легенда и не предчувствие, а факт, с которым колония живёт сейчас.',
+    'absurd-cosmos': 'Мир внёс это в журнал без пояснений, зато совершенно официально.',
+  };
+  const narration = `${fact}${participants} ${frames[preferences.style] || frames['frontier-noir']}`;
+  const social = ['dialogue', 'social-relation', 'social-shift', 'life-event'].includes(primary.type) || actors.length > 1;
+  return normalizeDecision({
+    eventId: `observed-${primary.id || Date.now().toString(36)}`,
+    title: primary.label || 'Новое событие мира',
+    category: social ? 'social' : (primary.severity === 'critical' ? 'disaster' : 'mystery'),
+    incidentDef: 'None',
+    weatherDef: 'None',
+    severity: primary.severity === 'critical' ? 8 : (primary.severity === 'warning' ? 5 : 3),
+    delaySeconds: 0,
+    narration,
+    rationale: `Озвучен только свежий факт из ${primary.source || 'игрового журнала'}; новые действия, причины и последствия не добавлялись.`,
+    shouldFire: false,
+    points: 0,
+  }, 'observed-fact');
 }
 
 async function requestOpenAIDecision(telemetry, preferences, memory = {}) {
@@ -968,7 +1037,7 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
   const allowedIncidents = DIRECTOR_INCIDENTS;
   const allowedWeather = DIRECTOR_WEATHER;
   const schema = directorJsonSchema(allowedIncidents, allowedWeather);
-  const chosen = availableModels.includes(preferences.ollamaModel) ? preferences.ollamaModel : (availableModels[0] || preferences.ollamaModel || 'qwen3:14b');
+  const chosen = availableModels.includes(preferences.ollamaModel) ? preferences.ollamaModel : (availableModels.includes('qwen3:4b') ? 'qwen3:4b' : (availableModels[0] || preferences.ollamaModel || 'qwen3:4b'));
   const system = [
     'Ты — автономный ИИ-директор истории поселения. Пиши на русском языке.',
     'Используй текущие данные, недавние наблюдения и прошлые события. Продолжай причинно-следственную линию и не повторяй недавний сюжет.',
@@ -994,7 +1063,7 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
       stream: false,
       think: false,
       format: schema,
-      options: { temperature: 0.72, num_predict: 800 },
+      options: { temperature: 0.55, num_ctx: 4096, num_batch: 128, num_predict: 500 },
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: JSON.stringify({ telemetry, direction: preferences, memory }) },

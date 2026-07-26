@@ -14,13 +14,16 @@ async function main() {
   const sourceModels = process.env.USERPROFILE ? path.join(process.env.USERPROFILE, '.ollama', 'models') : '';
   if (!fs.existsSync(sourceProgram) || !fs.existsSync(sourceModels)) throw new Error('Локальная установка Ollama или модели не найдены.');
   await fsp.mkdir(target, { recursive: true });
-  const model = process.env.MYTHOS_PORTABLE_MODEL || 'qwen3:14b';
+  const model = process.env.MYTHOS_PORTABLE_MODEL || 'qwen3:4b';
   const [modelName, modelTag = 'latest'] = model.split(':');
   const manifest = path.join(sourceModels, 'manifests', 'registry.ollama.ai', 'library', modelName, modelTag);
   if (!fs.existsSync(manifest)) throw new Error(`Локальная модель ${model} не найдена.`);
   process.stdout.write(`Копирование portable Ollama и модели ${model}. Это может занять много времени и более 10 ГБ.\n`);
   await fsp.cp(sourceProgram, target, { recursive: true, force: true });
   const targetModels = path.join(target, 'models');
+  const relativeModels = path.relative(path.resolve(target), path.resolve(targetModels));
+  if (!relativeModels || relativeModels.startsWith('..') || path.isAbsolute(relativeModels)) throw new Error('Небезопасный путь каталога моделей.');
+  await fsp.rm(targetModels, { recursive: true, force: true });
   const targetManifest = path.join(targetModels, 'manifests', 'registry.ollama.ai', 'library', modelName, modelTag);
   await fsp.mkdir(path.dirname(targetManifest), { recursive: true });
   await fsp.copyFile(manifest, targetManifest);

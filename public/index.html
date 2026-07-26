@@ -55,7 +55,7 @@
           <span class="pulse-dot"></span>
           <div><small>СОСТОЯНИЕ ЯДРА</small><b id="sidebarStatus">Синхронизация</b></div>
         </div>
-        <div class="sidebar-version"><span>v0.6.0 / DESKTOP</span><span>RU</span></div>
+        <div class="sidebar-version"><span>v0.7.0 / DESKTOP</span><span>RU</span></div>
       </div>
     </aside>
 
@@ -247,7 +247,7 @@
               <div class="form-grid two">
                 <label class="field"><span>Модель поведения рассказчика</span><select id="directorStyle"><option value="frontier-noir">Мрачный фронтир</option><option value="dynasty-drama">Семейная драма</option><option value="political-fantasy">Политическое фэнтези · интриги престолов</option><option value="arctic-horror">Ледяной ужас</option><option value="epic-chronicle">Эпическая хроника</option><option value="space-opera">Космическая сага</option><option value="grim-survival">Жёсткое выживание</option><option value="absurd-cosmos">Абсурдный космос</option></select></label>
                 <label class="field"><span>Провайдер ИИ</span><select id="providerSelect"><option value="auto">Авто · Ollama → OpenAI</option><option value="ollama">Ollama · локально</option><option value="openai">OpenAI · облако</option><option value="offline">Без нейросети</option></select></label>
-                <label class="field"><span>Модель</span><select id="modelSelect"><option value="qwen3:14b">Qwen 3 14B · локально</option><option value="gemma4:e4b">Gemma 4 E4B · локально</option></select></label>
+                <label class="field"><span>Модель</span><select id="modelSelect"><option value="qwen3:4b">Qwen 3 4B · быстро</option><option value="qwen3:14b">Qwen 3 14B · качество</option><option value="gemma4:e4b">Gemma 4 E4B · локально</option></select></label>
               </div>
               <p class="profile-explanation" id="profileExplanation">Сдержанная пограничная хроника: короткие фразы, последствия решений и редкая надежда.</p>
               <label class="toggle-row"><input id="useAiToggle" type="checkbox" checked><span></span><div><b>Использовать ИИ-режиссёра</b><small>Профиль применяется после нажатия «Принять изменения», без перезапуска игры</small></div></label>
@@ -320,7 +320,7 @@
                 <small>ПРОСЛУШИВАНИЕ</small><h2 id="activeVoiceStyle">Мрачный фронтир</h2>
               </div>
               <div class="form-grid two">
-                <label class="field"><span>Движок озвучки</span><select id="voiceEngineSelect"><option value="system">Windows Speech · локально</option><option value="cosyvoice">CosyVoice 3 · нейроголос</option><option value="openai">OpenAI Neural Voice</option></select></label>
+                <label class="field"><span>Движок озвучки</span><select id="voiceEngineSelect"><option value="system">Windows Speech · локально</option><option value="cosyvoice">CosyVoice 3 · качество</option><option value="piper">Piper Neural · быстро локально</option><option value="openai">OpenAI Neural Voice</option></select></label>
                 <label class="field"><span>Модель</span><select id="voiceModelSelect"><option value="tts-1-hd">TTS-1 HD · качество</option><option value="gpt-4o-mini-tts">GPT-4o mini TTS · управляемый</option><option value="gpt-audio-1.5">GPT Audio 1.5 · реалистичный</option><option value="tts-1">TTS-1 · быстро</option></select></label>
               </div>
               <div class="form-grid two">
@@ -332,7 +332,7 @@
                 <label class="range-field"><span><b>Высота</b><output id="pitchOutput">0.78</output></span><input id="pitchRange" type="range" min="0.5" max="1.5" value="0.78" step="0.01"></label>
               </div>
               <label class="field"><span>Текст для прослушивания</span><textarea id="voiceText" rows="5">Над Рассветным пределом снова сгущается пыль. Горизонт хранит свои намерения — и сегодня он решил заговорить первым.</textarea></label>
-              <label class="toggle-row compact-toggle"><input id="realtimeVoiceToggle" type="checkbox" checked><span></span><div><b>Режим реального времени</b><small>На CPU срочные реплики CosyVoice озвучиваются быстрым OpenAI TTS-1; отключите для локального качества без ограничения времени</small></div></label>
+              <label class="toggle-row compact-toggle"><input id="realtimeVoiceToggle" type="checkbox" checked><span></span><div><b>Режим реального времени</b><small>Срочные реплики CosyVoice идут через быстрый управляемый нейроголос OpenAI или локальный Piper; отключите только для ожидания CosyVoice без ограничения времени</small></div></label>
               <label class="toggle-row compact-toggle"><input id="autoNarrateToggle" type="checkbox" checked><span></span><div><b>Автоматически озвучивать события</b><small>Новые решения из игры произносятся без нажатия кнопки</small></div></label>
               <div class="voice-buttons"><button class="primary-button" id="playVoice"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5Z"/></svg><span>Прослушать</span></button><button class="secondary-button" id="stopVoice">Остановить</button></div>
               <p class="voice-note" id="voiceNote"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg> Windows Speech работает полностью локально. При недоступности выбранного нейродвижка ядро автоматически использует системный голос.</p>

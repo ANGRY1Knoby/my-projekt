@@ -37,7 +37,7 @@ async function main() {
   await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
     name: 'mythos-story-director',
     productName: 'MYTHOS Story Director',
-    version: '0.6.0',
+    version: '0.7.0',
     private: true,
     main: 'desktop/main.cjs',
   }, null, 2)}\n`, 'utf8');
@@ -51,7 +51,7 @@ async function main() {
   const portableAiTemplate = path.join(root, 'portable-ai-template');
   if (await exists(portableAiTemplate)) await fsp.cp(portableAiTemplate, portableAi, { recursive: true, force: true });
   await fsp.writeFile(path.join(portableData, 'settings.env.example'), 'OPENAI_API_KEY=\nOPENAI_MODEL=gpt-5.6-sol\n', 'utf8');
-  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MYTHOS Story Director — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MYTHOS Story Director.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MYTHOS Story Director\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. Ollama и qwen3:14b уже находятся в PortableAI\\Ollama и запускаются программой автоматически.\r\n6. CosyVoice использует локальные модели и референсы из PortableAI\\CosyVoice\\voices. Созданные WAV являются временными и удаляются после воспроизведения.\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MYTHOS Story Director в RimWorld.\r\n', 'utf8');
+  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MYTHOS Story Director — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MYTHOS Story Director.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MYTHOS Story Director\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. Ollama и qwen3:4b уже находятся в PortableAI\\Ollama и запускаются программой автоматически.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Временные WAV удаляются после воспроизведения.\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MYTHOS Story Director в RimWorld.\r\n', 'utf8');
   process.stdout.write(`${appPath}\n`);
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "mythos-world-director",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Локальное ИИ-ядро рассказчика и директор событий для RimWorld-подобных игр",
   "main": "desktop/main.cjs",

@@ -723,7 +723,7 @@ function refreshProviderModels() {
   const select = document.querySelector('#modelSelect');
   const current = select.value;
   const ollamaModels = appState.health?.providers?.ollama?.models || [];
-  const values = provider === 'openai' ? openAiModels : (ollamaModels.length ? ollamaModels.map((model) => [model, `${model} · локально`]) : [['qwen3:14b', 'Qwen 3 14B · локально']]);
+  const values = provider === 'openai' ? openAiModels : (ollamaModels.length ? ollamaModels.map((model) => [model, `${model} · локально`]) : [['qwen3:4b', 'Qwen 3 4B · быстро']]);
   select.innerHTML = values.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
   if (values.some(([value]) => value === current)) select.value = current;
   select.disabled = provider === 'offline';
@@ -830,12 +830,18 @@ function configureVoiceOptions() {
     model.innerHTML = models.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
     voice.innerHTML = (cosyEngine?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
     if (!voice.options.length) voice.innerHTML = '<option value="">Добавьте референс в PortableAI/CosyVoice/voices</option>';
-    setText('#voiceNote', 'CosyVoice 3 использует локальные референсы. На CPU режим реального времени направляет срочные реплики в OpenAI TTS-1; отключите переключатель, если готовы ждать полностью локальное качество.');
+    setText('#voiceNote', 'CosyVoice 3 сохраняет качество для несрочной озвучки. В реальном времени приложение автоматически использует управляемый нейроголос OpenAI или быстрый локальный Piper — без минутного ожидания.');
+  } else if (engine === 'piper') {
+    const piperEngine = appState.voiceCatalog?.engines?.find((item) => item.id === 'piper');
+    model.innerHTML = '<option value="piper-onnx">Piper ONNX · реальное время</option>';
+    voice.innerHTML = (piperEngine?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
+    if (!voice.options.length) voice.innerHTML = '<option value="">Голоса Piper не установлены</option>';
+    setText('#voiceNote', 'Piper работает полностью локально и рассчитан на немедленную озвучку игровых событий. Выберите один из русских нейроголосов.');
   } else {
     model.innerHTML = '<option value="tts-1-hd">TTS-1 HD · качество</option><option value="gpt-4o-mini-tts">GPT-4o mini TTS · управляемый</option><option value="gpt-audio-1.5">GPT Audio 1.5 · реалистичный</option><option value="tts-1">TTS-1 · быстро</option>';
     voice.innerHTML = (appState.voiceCatalog?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
     if (!voice.options.length) voice.innerHTML = '<option value="onyx">Onyx · глубокий голос хроники</option>';
-    setText('#voiceNote', 'OpenAI Neural Voice требует интернет и доступную квоту API. При ошибке ядро автоматически использует голос Windows.');
+    setText('#voiceNote', 'OpenAI Neural Voice требует интернет и доступную квоту API. При ошибке приложение сначала использует быстрый локальный Piper.');
   }
 }
 
@@ -874,7 +880,7 @@ function voiceSettings(options = {}) {
     directorTension: includeDirector ? numberValue('#tensionRange') : (current.directorTension ?? 58),
     directorMercy: includeDirector ? numberValue('#mercyRange') : (current.directorMercy ?? 42),
     aiProvider: includeDirector ? provider : (current.aiProvider || 'auto'),
-    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'qwen3:14b'),
+    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'qwen3:4b'),
     openaiModel: includeDirector && provider === 'openai' ? chosenModel : (current.openaiModel || 'gpt-5.6-sol'),
     periodicDirection: current.periodicDirection !== false,
   };
