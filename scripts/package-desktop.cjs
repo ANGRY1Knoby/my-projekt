@@ -60,6 +60,7 @@ async function main() {
   if (await exists(legacyPortableData)) await fsp.cp(legacyPortableData, portableData, { recursive: true, force: false });
   const portableAiTemplate = path.join(root, 'portable-ai-template');
   if (await exists(portableAiTemplate)) await fsp.cp(portableAiTemplate, portableAi, { recursive: true, force: true });
+  await cleanupPortableAi(portableAi);
   await fsp.writeFile(path.join(portableData, 'settings.env.example'), 'OPENAI_API_KEY=\nOPENAI_MODEL=gpt-5.6-sol\n', 'utf8');
   await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MAN.GAMES / ЯДРО МИРА — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MAN.GAMES WORLD CORE.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MAN.GAMES - ЯДРО МИРА\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. MAN.AI уже находится в PortableAI\\Ollama и запускается программой автоматически на отдельном локальном порту.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Удаление временных WAV настраивается во вкладке «Настройки».\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MAN.GAMES / ЯДРО МИРА в RimWorld.\r\n', 'utf8');
   if (await exists(legacyAppPath)) {
@@ -80,5 +81,29 @@ function assertInside(parent, child) {
 }
 
 async function exists(filePath) { try { await fsp.access(filePath); return true; } catch { return false; } }
+
+async function cleanupPortableAi(portableAi) {
+  const removableDirectories = [
+    path.join(portableAi, 'CosyVoice', '__pycache__'),
+    path.join(portableAi, 'CosyVoice', 'repository', '.git'),
+    path.join(portableAi, 'CosyVoice', 'repository', '.github'),
+    path.join(portableAi, 'CosyVoice', 'repository', 'docker'),
+    path.join(portableAi, 'CosyVoice', 'repository', 'examples'),
+    path.join(portableAi, 'Python', '.temp'),
+    path.join(portableAi, 'Python', 'cpython-3.10-windows-x86_64-none'),
+  ];
+  for (const target of removableDirectories) await fsp.rm(target, { recursive: true, force: true });
+
+  const output = path.join(portableAi, 'CosyVoice', 'output');
+  if (await exists(output)) {
+    for (const entry of await fsp.readdir(output, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.wav')) await fsp.rm(path.join(output, entry.name), { force: true });
+    }
+  }
+
+  for (const name of ['app.ico', 'ollama app.exe', 'unins000.dat', 'unins000.exe', 'unins000.msg']) {
+    await fsp.rm(path.join(portableAi, 'Ollama', name), { force: true });
+  }
+}
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

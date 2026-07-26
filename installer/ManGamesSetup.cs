@@ -284,6 +284,7 @@ namespace ManGamesSetup
                 report("Установка нового программного ядра…", 82);
                 ExtractArchive(coreZip, final);
                 PruneAndAliasModel(Path.Combine(final, "PortableAI", "Ollama", "models"));
+                CleanupPortableAi(Path.Combine(final, "PortableAI"));
                 PreservePortableData(target, final);
                 File.WriteAllText(Path.Combine(final, "runtime-config.json"), "{\r\n  \"portable\": " + (mode == "portable" ? "true" : "false") + "\r\n}\r\n", new UTF8Encoding(false));
 
@@ -420,6 +421,34 @@ namespace ManGamesSetup
             Directory.CreateDirectory(destination);
             string source = Path.Combine(current, "PortableData");
             if (Directory.Exists(source)) CopyDirectory(source, destination, true);
+        }
+
+        private static void CleanupPortableAi(string portableAi)
+        {
+            string[] removableDirectories = {
+                Path.Combine(portableAi, "CosyVoice", "__pycache__"),
+                Path.Combine(portableAi, "CosyVoice", "repository", ".git"),
+                Path.Combine(portableAi, "CosyVoice", "repository", ".github"),
+                Path.Combine(portableAi, "CosyVoice", "repository", "docker"),
+                Path.Combine(portableAi, "CosyVoice", "repository", "examples"),
+                Path.Combine(portableAi, "Python", ".temp"),
+                Path.Combine(portableAi, "Python", "cpython-3.10-windows-x86_64-none")
+            };
+            foreach (string directory in removableDirectories) SafeDeleteDirectory(directory);
+
+            string output = Path.Combine(portableAi, "CosyVoice", "output");
+            if (Directory.Exists(output))
+            {
+                foreach (string wav in Directory.GetFiles(output, "*.wav")) File.Delete(wav);
+            }
+
+            string ollama = Path.Combine(portableAi, "Ollama");
+            string[] obsoleteOllamaFiles = { "app.ico", "ollama app.exe", "unins000.dat", "unins000.exe", "unins000.msg" };
+            foreach (string name in obsoleteOllamaFiles)
+            {
+                string file = Path.Combine(ollama, name);
+                if (File.Exists(file)) File.Delete(file);
+            }
         }
 
         private static void CopyDirectory(string source, string target, bool overwrite)

@@ -20,6 +20,9 @@ async function main() {
   if (!fs.existsSync(manifest)) throw new Error(`Локальная модель ${model} не найдена.`);
   process.stdout.write(`Копирование runtime MAN.AI на основе ${model}. Это может занять несколько минут.\n`);
   await fsp.cp(sourceProgram, target, { recursive: true, force: true });
+  for (const name of ['app.ico', 'ollama app.exe', 'unins000.dat', 'unins000.exe', 'unins000.msg']) {
+    await fsp.rm(path.join(target, name), { force: true });
+  }
   const targetModels = path.join(target, 'models');
   const relativeModels = path.relative(path.resolve(target), path.resolve(targetModels));
   if (!relativeModels || relativeModels.startsWith('..') || path.isAbsolute(relativeModels)) throw new Error('Небезопасный путь каталога моделей.');
