@@ -9,18 +9,25 @@ async function main() {
   const electronExe = require('electron');
   const electronDist = path.dirname(electronExe);
   const outputRoot = path.join(root, 'release');
-  const appPath = path.join(outputRoot, 'MYTHOS Story Director-portable-win64');
-  const stagedPortableAi = path.join(outputRoot, '.mythos-portable-ai-staging');
+  const appPath = path.join(outputRoot, 'MAN.GAMES WORLD CORE-portable-win64');
+  const legacyAppPath = path.join(outputRoot, 'MYTHOS Story Director-portable-win64');
+  const stagedPortableAi = path.join(outputRoot, '.world-core-portable-ai-staging');
+  const stagedPortableData = path.join(outputRoot, '.world-core-portable-data-staging');
   assertInside(outputRoot, appPath);
+  assertInside(outputRoot, legacyAppPath);
   assertInside(outputRoot, stagedPortableAi);
-  if (await exists(stagedPortableAi)) throw new Error('Найдена незавершённая staging-папка PortableAI. Проверьте release вручную.');
-  const existingPortableAi = path.join(appPath, 'PortableAI');
+  assertInside(outputRoot, stagedPortableData);
+  if (await exists(stagedPortableAi) || await exists(stagedPortableData)) throw new Error('Найдена незавершённая staging-папка portable-данных. Проверьте release вручную.');
+  let existingPortableAi = path.join(appPath, 'PortableAI');
+  if (!await exists(existingPortableAi)) existingPortableAi = path.join(legacyAppPath, 'PortableAI');
   if (await exists(existingPortableAi)) await fsp.rename(existingPortableAi, stagedPortableAi);
+  const existingPortableData = path.join(appPath, 'PortableData');
+  if (await exists(existingPortableData)) await fsp.rename(existingPortableData, stagedPortableData);
   await fsp.rm(appPath, { recursive: true, force: true });
   await fsp.mkdir(appPath, { recursive: true });
   await fsp.cp(electronDist, appPath, { recursive: true, force: true });
   const bundledExe = path.join(appPath, 'electron.exe');
-  const productExe = path.join(appPath, 'MYTHOS Story Director.exe');
+  const productExe = path.join(appPath, 'MAN.GAMES WORLD CORE.exe');
   await fsp.rename(bundledExe, productExe);
 
   const appRoot = path.join(appPath, 'resources', 'app');
@@ -35,9 +42,9 @@ async function main() {
   ]);
   await fsp.copyFile(path.join(root, 'server.js'), path.join(appRoot, 'server.js'));
   await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
-    name: 'mythos-story-director',
-    productName: 'MYTHOS Story Director',
-    version: '0.7.0',
+    name: 'man-games-world-core',
+    productName: 'MAN.GAMES / ЯДРО МИРА',
+    version: '0.8.0',
     private: true,
     main: 'desktop/main.cjs',
   }, null, 2)}\n`, 'utf8');
@@ -45,13 +52,25 @@ async function main() {
   await fsp.writeFile(path.join(appPath, 'runtime-config.json'), '{\n  "portable": true\n}\n', 'utf8');
   const portableData = path.join(appPath, 'PortableData');
   const portableAi = path.join(appPath, 'PortableAI');
-  await fsp.mkdir(portableData, { recursive: true });
+  if (await exists(stagedPortableData)) await fsp.rename(stagedPortableData, portableData);
+  else await fsp.mkdir(portableData, { recursive: true });
   if (await exists(stagedPortableAi)) await fsp.rename(stagedPortableAi, portableAi);
   else await fsp.mkdir(portableAi, { recursive: true });
+  const legacyPortableData = path.join(legacyAppPath, 'PortableData');
+  if (await exists(legacyPortableData)) await fsp.cp(legacyPortableData, portableData, { recursive: true, force: false });
   const portableAiTemplate = path.join(root, 'portable-ai-template');
   if (await exists(portableAiTemplate)) await fsp.cp(portableAiTemplate, portableAi, { recursive: true, force: true });
   await fsp.writeFile(path.join(portableData, 'settings.env.example'), 'OPENAI_API_KEY=\nOPENAI_MODEL=gpt-5.6-sol\n', 'utf8');
-  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MYTHOS Story Director — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MYTHOS Story Director.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MYTHOS Story Director\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. Ollama и qwen3:4b уже находятся в PortableAI\\Ollama и запускаются программой автоматически.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Временные WAV удаляются после воспроизведения.\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MYTHOS Story Director в RimWorld.\r\n', 'utf8');
+  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MAN.GAMES / ЯДРО МИРА — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MAN.GAMES WORLD CORE.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MAN.GAMES - ЯДРО МИРА\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. Ollama и qwen3:4b уже находятся в PortableAI\\Ollama и запускаются программой автоматически.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Удаление временных WAV настраивается во вкладке «Настройки».\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MAN.GAMES / ЯДРО МИРА в RimWorld.\r\n', 'utf8');
+  if (await exists(legacyAppPath)) {
+    try {
+      await fsp.rm(legacyAppPath, { recursive: true, force: true });
+    } catch (error) {
+      if (!['EBUSY', 'EPERM'].includes(error.code)) throw error;
+      await fsp.writeFile(path.join(legacyAppPath, 'ЭТА ВЕРСИЯ УСТАРЕЛА.txt'), 'Закройте MYTHOS Story Director и запускайте новую сборку: ..\\MAN.GAMES WORLD CORE-portable-win64\\MAN.GAMES WORLD CORE.exe\r\n', 'utf8').catch(() => {});
+      process.stderr.write('Старая сборка сейчас запущена и будет удалена после её закрытия при следующей пересборке.\n');
+    }
+  }
   process.stdout.write(`${appPath}\n`);
 }
 

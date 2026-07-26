@@ -23,7 +23,7 @@ async function main() {
       PORT: String(port),
       MYTHOS_DATA_DIR: dataRoot,
       MYTHOS_AUDIO_TEMP_DIR: audioRoot,
-      MYTHOS_VOICE_ASSETS: path.join(root, 'release', 'MYTHOS Story Director-portable-win64', 'PortableAI'),
+      MYTHOS_VOICE_ASSETS: path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI'),
       OPENAI_API_KEY: '',
     },
   });
@@ -51,7 +51,21 @@ async function main() {
   assert(!fs.existsSync(filePath), 'WAV остался на диске после передачи для воспроизведения.');
   const storage = await get('/api/storage');
   assert(storage.cacheBytes === 0, 'Кэш аудио не стал пустым после воспроизведения.');
-  process.stdout.write(`${JSON.stringify({ ok: true, provider: result.provider, latencyMs, bytes, deletedAfterPlayback: true, cacheBytes: storage.cacheBytes })}\n`);
+  await request('/api/projects/settings', 'PATCH', { settings: { deleteTransientAudio: false } });
+  const retained = await post('/api/voice/synthesize', {
+    text: 'Проверка сохранения аудио до ручной очистки.',
+    projectId,
+    voiceEngine: 'piper',
+    voice: 'ru_RU-dmitri-medium.onnx',
+  });
+  const retainedPath = path.join(audioRoot, projectId, retained.fileName);
+  const retainedResponse = await fetch(`http://127.0.0.1:${port}${retained.audioUrl}`);
+  await retainedResponse.arrayBuffer();
+  await delay(1000);
+  assert(fs.existsSync(retainedPath), 'WAV удалился, хотя автоматическая очистка была выключена.');
+  await post('/api/storage/cache/clear', {});
+  assert(!fs.existsSync(retainedPath), 'Ручная очистка не удалила сохранённый WAV.');
+  process.stdout.write(`${JSON.stringify({ ok: true, provider: result.provider, latencyMs, bytes, deletedAfterPlayback: true, retainedWhenDisabled: true, manualCleanup: true, cacheBytes: storage.cacheBytes })}\n`);
   child.kill();
 }
 
@@ -71,7 +85,11 @@ async function get(url) {
 }
 
 async function post(url, body) {
-  const response = await fetch(`http://127.0.0.1:${port}${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return request(url, 'POST', body);
+}
+
+async function request(url, method, body) {
+  const response = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.detail || result.error || `HTTP ${response.status}`);
   return result;

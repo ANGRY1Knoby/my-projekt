@@ -111,7 +111,7 @@ const server = http.createServer(async (req, res) => {
       const ollama = await getOllamaStatus();
       return json(res, 200, {
         ok: true,
-        service: 'MYTHOS//CORE',
+        service: 'MAN.GAMES / ЯДРО МИРА',
         desktop: Boolean(process.env.MYTHOS_DESKTOP),
         aiConfigured: ollama.available || Boolean(process.env.OPENAI_API_KEY),
         provider: ollama.available ? 'ollama' : (process.env.OPENAI_API_KEY ? 'openai' : 'offline'),
@@ -362,7 +362,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`MYTHOS//CORE запущен: http://${HOST}:${PORT}`);
+  console.log(`MAN.GAMES / ЯДРО МИРА запущено: http://${HOST}:${PORT}`);
   console.log('ИИ: локальный Ollama → OpenAI → автономный режиссёр');
   console.log(`Проекты поселений: ${projectStore.root}`);
 });
@@ -1390,14 +1390,14 @@ function rimWorldAboutXml(packageId) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
   <name>World Director Bridge</name>
-  <author>MYTHOS//CORE</author>
+  <author>MAN.GAMES</author>
   <packageId>${packageId}</packageId>
   <supportedVersions>
     <li>1.4</li>
     <li>1.5</li>
     <li>1.6</li>
   </supportedVersions>
-  <description>Локальный мост телеметрии и событий для приложения MYTHOS//CORE.</description>
+  <description>Локальный мост телеметрии и событий для приложения MAN.GAMES / ЯДРО МИРА.</description>
 </ModMetaData>`;
 }
 
@@ -1533,7 +1533,7 @@ namespace WorldDirectorBridge
 }
 
 function rimWorldModReadme(bridgeUrl) {
-  return `WORLD DIRECTOR BRIDGE\r\n\r\nЯдро: ${bridgeUrl}\r\n\r\n1. Убедитесь, что MYTHOS//CORE запущен.\r\n2. Если Assemblies/WorldDirectorBridge.dll отсутствует, соберите Source/WorldDirectorBridge.csproj командой dotnet build -c Release.\r\n3. Скопируйте полученную DLL в Assemblies (установщик делает это автоматически при наличии .NET SDK).\r\n4. Включите мод World Director Bridge в меню Mods.\r\n5. Загрузите сохранение. Телеметрия отправляется только на указанный локальный адрес.\r\n`;
+  return `WORLD DIRECTOR BRIDGE\r\n\r\nЯдро: ${bridgeUrl}\r\n\r\n1. Убедитесь, что MAN.GAMES / ЯДРО МИРА запущено.\r\n2. Если Assemblies/WorldDirectorBridge.dll отсутствует, соберите Source/WorldDirectorBridge.csproj командой dotnet build -c Release.\r\n3. Скопируйте полученную DLL в Assemblies (установщик делает это автоматически при наличии .NET SDK).\r\n4. Включите мод World Director Bridge в меню Mods.\r\n5. Загрузите сохранение. Телеметрия отправляется только на указанный локальный адрес.\r\n`;
 }
 
 function cleanText(value, fallback, maxLength) {

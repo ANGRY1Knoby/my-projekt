@@ -1,8 +1,8 @@
 {
-  "name": "mythos-world-director",
-  "version": "0.7.0",
+  "name": "man-games-world-core",
+  "version": "0.8.0",
   "private": true,
-  "description": "Локальное ИИ-ядро рассказчика и директор событий для RimWorld-подобных игр",
+  "description": "MAN.GAMES / ЯДРО МИРА — локальный ИИ-рассказчик и директор игровых событий",
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "node server.js",

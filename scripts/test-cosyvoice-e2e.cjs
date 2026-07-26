@@ -8,7 +8,7 @@ const { VoiceManager } = require('../lib/voice-manager');
 async function main() {
   const root = path.resolve(__dirname, '..');
   const output = path.join(root, '.test-output', 'cosyvoice-e2e');
-  const assets = path.join(root, 'release', 'MYTHOS Story Director-portable-win64', 'PortableAI');
+  const assets = path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI');
   await fsp.mkdir(output, { recursive: true });
   const store = {
     async get() {

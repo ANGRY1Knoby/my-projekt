@@ -7,7 +7,7 @@ const path = require('path');
 async function main() {
   const root = path.resolve(__dirname, '..');
   const releaseRoot = path.join(root, 'release');
-  const apps = (await fsp.readdir(releaseRoot, { withFileTypes: true })).filter((entry) => entry.isDirectory() && entry.name.startsWith('MYTHOS Story Director-portable-win64'));
+  const apps = (await fsp.readdir(releaseRoot, { withFileTypes: true })).filter((entry) => entry.isDirectory() && entry.name.startsWith('MAN.GAMES WORLD CORE-portable-win64'));
   if (!apps.length) throw new Error('Сначала выполните pnpm run pack:win.');
   const target = path.join(releaseRoot, apps[0].name, 'PortableAI', 'Ollama');
   const sourceProgram = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama') : '';

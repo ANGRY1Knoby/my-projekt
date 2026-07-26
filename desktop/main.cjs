@@ -35,7 +35,7 @@ async function createWindow() {
     minHeight: 720,
     backgroundColor: '#0b0d0c',
     show: false,
-    title: 'MYTHOS Story Director',
+    title: 'MAN.GAMES / ЯДРО МИРА',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -101,7 +101,7 @@ ipcMain.handle('mythos:set-data-directory', async (_event, input = {}) => {
   await fsp.mkdir(target, { recursive: true });
   const targetRegistry = path.join(target, 'Memory', 'Settlements', 'projects.json');
   if (migrate && target !== source && fs.existsSync(targetRegistry)) {
-    throw new Error('В выбранной папке уже есть другая библиотека MYTHOS. Снимите перенос или выберите пустую папку.');
+    throw new Error('В выбранной папке уже есть другая библиотека ЯДРА МИРА. Снимите перенос или выберите пустую папку.');
   }
   if (migrate && target !== source && fs.existsSync(source)) {
     await fsp.cp(source, target, { recursive: true, force: false, errorOnExist: true });
@@ -128,7 +128,9 @@ app.whenReady().then(async () => {
   process.env.PORT = String(PORT);
   process.env.MYTHOS_PORTABLE_ROOT = portableRoot;
   const configuredDataDir = typeof config.dataDir === 'string' && path.isAbsolute(config.dataDir) && fs.existsSync(config.dataDir) ? config.dataDir : '';
-  process.env.MYTHOS_DATA_DIR = configuredDataDir || path.join(app.getPath('documents'), 'MYTHOS Story Director', 'WorldProjects');
+  const legacyDataDir = path.join(app.getPath('documents'), 'MYTHOS Story Director', 'WorldProjects');
+  const brandedDataDir = path.join(app.getPath('documents'), 'MAN.GAMES - ЯДРО МИРА', 'WorldProjects');
+  process.env.MYTHOS_DATA_DIR = configuredDataDir || (fs.existsSync(legacyDataDir) ? legacyDataDir : brandedDataDir);
   const envFile = config.envFile || path.join(portableData, 'settings.env');
   if (fs.existsSync(envFile)) process.env.MYTHOS_ENV_FILE = envFile;
   const voiceAssets = config.voiceAssets || path.join(portableRoot, 'PortableAI');
@@ -138,7 +140,7 @@ app.whenReady().then(async () => {
   await createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch((error) => {
-  dialog.showErrorBox('MYTHOS не запустился', error.message);
+  dialog.showErrorBox('MAN.GAMES / ЯДРО МИРА не запустилось', error.message);
   app.quit();
 });
 
