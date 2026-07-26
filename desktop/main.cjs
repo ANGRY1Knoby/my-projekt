@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 
 const PORT = 4173;
+const MAN_AI_PORT = 11435;
+const MAN_AI_BASE_URL = `http://127.0.0.1:${MAN_AI_PORT}`;
 let mainWindow;
 let portableOllamaProcess;
 let mythosCore;
@@ -127,6 +129,8 @@ app.whenReady().then(async () => {
   process.env.MYTHOS_DESKTOP = '1';
   process.env.PORT = String(PORT);
   process.env.MYTHOS_PORTABLE_ROOT = portableRoot;
+  process.env.OLLAMA_BASE_URL = MAN_AI_BASE_URL;
+  process.env.OLLAMA_MODEL = 'man-ai:latest';
   const configuredDataDir = typeof config.dataDir === 'string' && path.isAbsolute(config.dataDir) && fs.existsSync(config.dataDir) ? config.dataDir : '';
   const legacyDataDir = path.join(app.getPath('documents'), 'MYTHOS Story Director', 'WorldProjects');
   const brandedDataDir = path.join(app.getPath('documents'), 'MAN.GAMES - ЯДРО МИРА', 'WorldProjects');
@@ -136,6 +140,7 @@ app.whenReady().then(async () => {
   const voiceAssets = config.voiceAssets || path.join(portableRoot, 'PortableAI');
   if (fs.existsSync(voiceAssets)) process.env.MYTHOS_VOICE_ASSETS = voiceAssets;
   await startPortableOllama(portableRoot);
+  warmManAi().catch(() => {});
   mythosCore = require('../server.js');
   await createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -153,7 +158,7 @@ async function startPortableOllama(portableRoot) {
     cwd: path.dirname(executable),
     windowsHide: true,
     stdio: 'ignore',
-    env: { ...process.env, OLLAMA_MODELS: models, OLLAMA_HOST: '127.0.0.1:11434' },
+    env: { ...process.env, OLLAMA_MODELS: models, OLLAMA_HOST: `127.0.0.1:${MAN_AI_PORT}` },
   });
   portableOllamaProcess.on('error', () => { portableOllamaProcess = null; });
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -164,9 +169,19 @@ async function startPortableOllama(portableRoot) {
 
 function isOllamaReady() {
   return new Promise((resolve) => {
-    const request = http.get('http://127.0.0.1:11434/api/tags', (response) => { response.resume(); resolve(response.statusCode === 200); });
+    const request = http.get(`${MAN_AI_BASE_URL}/api/tags`, (response) => { response.resume(); resolve(response.statusCode === 200); });
     request.on('error', () => resolve(false));
     request.setTimeout(600, () => { request.destroy(); resolve(false); });
+  });
+}
+
+async function warmManAi() {
+  if (!await isOllamaReady()) return;
+  await fetch(`${MAN_AI_BASE_URL}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'man-ai:latest', prompt: '', stream: false, keep_alive: '30m' }),
+    signal: AbortSignal.timeout(180_000),
   });
 }
 

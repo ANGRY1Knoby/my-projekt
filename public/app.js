@@ -152,9 +152,9 @@ async function refreshHealth() {
   try {
     const health = await api('/api/health');
     appState.health = health;
-    setText('#sidebarStatus', health.provider === 'ollama' ? 'Ollama подключён' : (health.provider === 'openai' ? 'OpenAI подключён' : 'Автономный режим'));
+    setText('#sidebarStatus', health.provider === 'ollama' ? 'MAN.AI подключён' : (health.provider === 'openai' ? 'OpenAI подключён' : 'Автономный режим'));
     setText('#modelLabel', shortModel(health.model));
-    setText('#aiModeBadge', health.provider === 'ollama' ? 'OLLAMA / LOCAL' : (health.provider === 'openai' ? 'OPENAI + FALLBACK' : 'АВТОНОМНЫЙ'));
+    setText('#aiModeBadge', health.provider === 'ollama' ? 'MAN.AI / LOCAL' : (health.provider === 'openai' ? 'OPENAI + FALLBACK' : 'АВТОНОМНЫЙ'));
     document.querySelector('#useAiToggle').disabled = !health.aiConfigured;
     if (!health.aiConfigured) document.querySelector('#useAiToggle').checked = false;
     refreshProviderModels();
@@ -669,7 +669,7 @@ function renderDashboardSystems(runtime, historyCount) {
   const voiceEngineId = runtime.project?.settings?.voiceEngine || appState.projects?.active?.settings?.voiceEngine || 'system';
   const voiceEngine = appState.voiceCatalog?.engines?.find((engine) => engine.id === voiceEngineId);
   setText('#dashboardGameStatus', gameConnected ? `${live.game || 'Игра'} передаёт данные` : 'Не подключена');
-  setText('#dashboardAiStatus', provider === 'ollama' ? `Ollama · ${shortModel(appState.health?.model)}` : (provider === 'openai' ? `OpenAI · ${shortModel(appState.health?.model)}` : 'Автономные правила'));
+  setText('#dashboardAiStatus', provider === 'ollama' ? 'MAN.AI · локально' : (provider === 'openai' ? `OpenAI · ${shortModel(appState.health?.model)}` : 'Автономные правила'));
   setText('#dashboardVoiceStatus', voiceEngine ? `${voiceEngine.name}${voiceEngine.available ? ' · готов' : ' · недоступен'}` : 'Системный голос · готов');
   setText('#dashboardMemoryStatus', `${pluralEvents(historyCount)} в хронике`);
   setSystemLight('#dashboardGameLight', gameConnected, false);
@@ -767,8 +767,7 @@ function refreshProviderModels() {
   const provider = document.querySelector('#providerSelect').value;
   const select = document.querySelector('#modelSelect');
   const current = select.value;
-  const ollamaModels = appState.health?.providers?.ollama?.models || [];
-  const values = provider === 'openai' ? openAiModels : (ollamaModels.length ? ollamaModels.map((model) => [model, `${model} · локально`]) : [['qwen3:4b', 'Qwen 3 4B · быстро']]);
+  const values = provider === 'openai' ? openAiModels : [['man-ai:latest', 'MAN.AI · локальная модель']];
   select.innerHTML = values.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
   if (values.some(([value]) => value === current)) select.value = current;
   select.disabled = provider === 'offline';
@@ -926,7 +925,7 @@ function voiceSettings(options = {}) {
     directorTension: includeDirector ? numberValue('#tensionRange') : (current.directorTension ?? 58),
     directorMercy: includeDirector ? numberValue('#mercyRange') : (current.directorMercy ?? 42),
     aiProvider: includeDirector ? provider : (current.aiProvider || 'auto'),
-    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'qwen3:4b'),
+    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'man-ai:latest'),
     openaiModel: includeDirector && provider === 'openai' ? chosenModel : (current.openaiModel || 'gpt-5.6-sol'),
     periodicDirection: current.periodicDirection !== false,
   };
@@ -1183,7 +1182,10 @@ function worldEventType(value) { return ({ letter: 'ПИСЬМО', message: 'С�
 function formatTime(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? 'сейчас' : date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 function formatWealth(value) { const n = Number(value || 0); if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')}m`; if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')}k`; return String(n); }
 function formatBytes(valueToSet) { const bytes = Math.max(0, Number(valueToSet) || 0); if (bytes < 1024) return `${bytes} Б`; if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1).replace('.', ',')} КБ`; if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} МБ`; return `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ`; }
-function shortModel(model) { return String(model || 'offline').replace('gpt-', '').replace('-sol', ' sol').replace('-terra', ' terra').replace('-luna', ' luna'); }
+function shortModel(model) {
+  if (String(model || '').toLowerCase().startsWith('man-ai')) return 'MAN.AI';
+  return String(model || 'offline').replace('gpt-', '').replace('-sol', ' sol').replace('-terra', ' terra').replace('-luna', ' luna');
+}
 function pluralEvents(count) { const ending = count % 10 === 1 && count % 100 !== 11 ? 'событие' : ([2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'события' : 'событий'); return `${count} ${ending}`; }
 function pluralProjects(count) { const ending = count % 10 === 1 && count % 100 !== 11 ? 'проект' : ([2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'проекта' : 'проектов'); return `${count} ${ending}`; }
 function setText(selector, valueToSet) { const element = document.querySelector(selector); if (element) element.textContent = valueToSet; }

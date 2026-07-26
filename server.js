@@ -23,6 +23,8 @@ if (process.env.MYTHOS_ENV_FILE) loadEnvFile(path.resolve(process.env.MYTHOS_ENV
 const projectStore = new ProjectStore({ root: process.env.MYTHOS_DATA_DIR || path.join(ROOT, 'WorldProjects') });
 const projectReady = projectStore.init();
 const voiceManager = new VoiceManager({ store: projectStore, appRoot: ROOT, legacyRoot: process.env.MYTHOS_VOICE_ASSETS });
+const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+const MAN_AI_MODEL = process.env.OLLAMA_MODEL || 'man-ai:latest';
 let norlandNarrationInFlight = false;
 let narrationWorkerRunning = false;
 let pendingNarration = null;
@@ -115,7 +117,7 @@ const server = http.createServer(async (req, res) => {
         desktop: Boolean(process.env.MYTHOS_DESKTOP),
         aiConfigured: ollama.available || Boolean(process.env.OPENAI_API_KEY),
         provider: ollama.available ? 'ollama' : (process.env.OPENAI_API_KEY ? 'openai' : 'offline'),
-        model: ollama.models[0] || process.env.OPENAI_MODEL || 'offline-director',
+        model: ollama.available ? MAN_AI_MODEL : (process.env.OPENAI_MODEL || 'offline-director'),
         providers: { ollama, openai: { available: Boolean(process.env.OPENAI_API_KEY) } },
         uptimeSeconds: Math.round(process.uptime()),
       });
@@ -363,7 +365,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`MAN.GAMES / ЯДРО МИРА запущено: http://${HOST}:${PORT}`);
-  console.log('ИИ: локальный Ollama → OpenAI → автономный режиссёр');
+  console.log('ИИ: MAN.AI → OpenAI → автономный режиссёр');
   console.log(`Проекты поселений: ${projectStore.root}`);
 });
 
@@ -474,7 +476,7 @@ let ollamaStatusCache = { checkedAt: 0, value: { available: false, models: [] } 
 async function getOllamaStatus() {
   if (Date.now() - ollamaStatusCache.checkedAt < 10_000) return ollamaStatusCache.value;
   try {
-    const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
     const result = await response.json();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const value = { available: true, models: (result.models || []).map((item) => item.name).filter(Boolean) };
@@ -562,7 +564,7 @@ async function handleNorlandObservations(observations) {
     await projectStore.recordTelemetry(telemetry, project.id, { sessionId: 'norland-observer', phase: 'live', game: 'Norland' });
     const preferences = sanitizePreferences({
       provider: 'auto',
-      ollamaModel: 'qwen3:4b',
+    ollamaModel: MAN_AI_MODEL,
       style: project.settings.voiceStyle,
       tension: telemetry.storytellerPressure,
       mercy: 50,
@@ -620,7 +622,7 @@ function sanitizePreferences(value) {
     mercy: clampNumber(value.mercy, 0, 100, 42),
     model: allowedModels.includes(value.model) ? value.model : (process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
     provider: ['auto', 'ollama', 'openai', 'offline'].includes(value.provider) ? value.provider : 'auto',
-    ollamaModel: cleanText(value.ollamaModel, process.env.OLLAMA_MODEL || 'qwen3:4b', 100),
+    ollamaModel: cleanText(value.ollamaModel, MAN_AI_MODEL, 100),
     observationOnly: Boolean(value.observationOnly),
     manualRequest: cleanText(value.manualRequest, '', 700),
     requestedIncident: DIRECTOR_INCIDENTS.includes(value.requestedIncident) ? value.requestedIncident : 'None',
@@ -866,7 +868,7 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
   if (useAi && ['auto', 'ollama'].includes(preferences.provider)) {
     try {
       const ollama = await getOllamaStatus();
-      if (!ollama.available) throw new Error('локальный сервер 127.0.0.1:11434 не отвечает');
+      if (!ollama.available) throw new Error('локальное ядро MAN.AI не отвечает');
       return await requestOllamaDecision(telemetry, preferences, memory, ollama.models);
     } catch (error) {
       errors.push(`Ollama: ${error.message}`);
@@ -1037,7 +1039,12 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
   const allowedIncidents = DIRECTOR_INCIDENTS;
   const allowedWeather = DIRECTOR_WEATHER;
   const schema = directorJsonSchema(allowedIncidents, allowedWeather);
-  const chosen = availableModels.includes(preferences.ollamaModel) ? preferences.ollamaModel : (availableModels.includes('qwen3:4b') ? 'qwen3:4b' : (availableModels[0] || preferences.ollamaModel || 'qwen3:4b'));
+  const preferred = preferences.ollamaModel || MAN_AI_MODEL;
+  const chosen = availableModels.includes(preferred)
+    ? preferred
+    : (availableModels.includes(MAN_AI_MODEL)
+      ? MAN_AI_MODEL
+      : (availableModels.includes('qwen3:14b') ? 'qwen3:14b' : (availableModels[0] || preferred)));
   const system = [
     'Ты — автономный ИИ-директор истории поселения. Пиши на русском языке.',
     'Используй текущие данные, недавние наблюдения и прошлые события. Продолжай причинно-следственную линию и не повторяй недавний сюжет.',
@@ -1055,7 +1062,7 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
     preferences.reference ? `Жанровый ориентир: ${preferences.reference}. Бери только общие признаки и не имитируй конкретного актёра.` : '',
     `Верни JSON точно по схеме: ${JSON.stringify(schema)}`,
   ].filter(Boolean).join('\n');
-  const response = await fetch('http://127.0.0.1:11434/api/chat', {
+  const response = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

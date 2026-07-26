@@ -43,8 +43,8 @@ async function main() {
   await fsp.copyFile(path.join(root, 'server.js'), path.join(appRoot, 'server.js'));
   await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
     name: 'man-games-world-core',
-    productName: 'MAN.GAMES / ЯДРО МИРА',
-    version: '0.8.0',
+    productName: 'MAN.GAMES WORLD CORE',
+    version: '0.9.0',
     private: true,
     main: 'desktop/main.cjs',
   }, null, 2)}\n`, 'utf8');
@@ -61,7 +61,7 @@ async function main() {
   const portableAiTemplate = path.join(root, 'portable-ai-template');
   if (await exists(portableAiTemplate)) await fsp.cp(portableAiTemplate, portableAi, { recursive: true, force: true });
   await fsp.writeFile(path.join(portableData, 'settings.env.example'), 'OPENAI_API_KEY=\nOPENAI_MODEL=gpt-5.6-sol\n', 'utf8');
-  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MAN.GAMES / ЯДРО МИРА — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MAN.GAMES WORLD CORE.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MAN.GAMES - ЯДРО МИРА\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. Ollama и qwen3:4b уже находятся в PortableAI\\Ollama и запускаются программой автоматически.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Удаление временных WAV настраивается во вкладке «Настройки».\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MAN.GAMES / ЯДРО МИРА в RimWorld.\r\n', 'utf8');
+  await fsp.writeFile(path.join(appPath, 'ПЕРЕНОСИМАЯ ВЕРСИЯ.txt'), 'MAN.GAMES / ЯДРО МИРА — переносимая версия\r\n\r\n1. Копируйте всю папку целиком на флешку.\r\n2. Запускайте MAN.GAMES WORLD CORE.exe. Установка не требуется.\r\n3. Хроники и живая цепочка событий по умолчанию хранятся в Документы\\MAN.GAMES - ЯДРО МИРА\\WorldProjects; другую папку можно выбрать во вкладке «Настройки».\r\n4. Игры Steam обнаруживаются автоматически; путь также можно выбрать вручную.\r\n5. MAN.AI уже находится в PortableAI\\Ollama и запускается программой автоматически на отдельном локальном порту.\r\n6. Для срочных событий используется быстрый Piper или OpenAI Neural Voice; CosyVoice остаётся режимом локального качества. Удаление временных WAV настраивается во вкладке «Настройки».\r\n7. После обновления нажмите «Создать и установить новый мод», затем включите MAN.GAMES / ЯДРО МИРА в RimWorld.\r\n', 'utf8');
   if (await exists(legacyAppPath)) {
     try {
       await fsp.rm(legacyAppPath, { recursive: true, force: true });
