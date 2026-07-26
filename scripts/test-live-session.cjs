@@ -41,7 +41,10 @@ async function main() {
   await patch('/api/projects/settings', { settings: { directorStyle: 'political-fantasy', voiceStyle: 'political-fantasy', voiceTemperament: 'royal', aiProvider: 'offline', autoNarrate: false } });
   const currentEvent = { id: 'new', type: 'letter', label: 'Налёт', text: 'На горизонте замечены рейдеры', tick: 500 };
   const medicalEvent = { id: 'eye-incident', type: 'medical-incident', label: 'Потеря части тела', text: 'У Бора теперь отсутствует левый глаз. В момент изменения помощь оказывала Ада.', tick: 500, actors: ['Бор', 'Ада'], severity: 'critical', subjectId: '2', relatedPawnId: '1' };
-  const live = await post('/api/game/telemetry', { ...identity, phase: 'live', gameTick: 500, events: [currentEvent, medicalEvent], telemetry: { ...baseTelemetry, wealth: 18000, threats: 2, injuries: 1, colonistDetails: [...baseTelemetry.colonistDetails, { id: '2', name: 'Бор', mood: 38, food: 60, rest: 30, health: 'Есть состояния здоровья', job: 'Лежит', conditions: ['Отсутствует часть тела — левый глаз'], relationships: ['не любит Аду (-25)'], relationshipDetails: [{ targetId: '1', targetName: 'Ада', opinion: -25, relation: '' }] }] }, useAi: false });
+  const liveTelemetry = { ...baseTelemetry, wealth: 18000, threats: 2, injuries: 1, colonistDetails: [...baseTelemetry.colonistDetails, { id: '2', name: 'Бор', mood: 38, food: 60, rest: 30, health: 'Есть состояния здоровья', job: 'Лежит', conditions: ['Отсутствует часть тела — левый глаз'], relationships: ['не любит Аду (-25)'], relationshipDetails: [{ targetId: '1', targetName: 'Ада', opinion: -25, relation: '' }] }] };
+  const accepted = await post('/api/game/telemetry', { ...identity, phase: 'live', gameTick: 500, events: [currentEvent, medicalEvent], telemetry: liveTelemetry, useAi: false });
+  assert(accepted.processing && accepted.decision === null, 'Телеметрия ждала режиссёра вместо быстрого ответа игровому мосту.');
+  const live = await waitForGameDecision(identity, liveTelemetry, 520);
   assert(live.decision && live.activeStyle === 'political-fantasy', 'Горячо выбранный профиль не применился к живому событию.');
   assert(live.decision.incidentDef === 'None' && live.decision.narration.includes('глаз'), 'Медицинский факт не стал основой автономной реплики.');
   const finalState = await get('/api/state');
@@ -77,6 +80,14 @@ async function waitForHealth() {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error('Тестовое ядро не запустилось.');
+}
+async function waitForGameDecision(identity, telemetry, startTick) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const result = await post('/api/game/telemetry', { ...identity, phase: 'live', partial: true, gameTick: startTick + attempt, events: [], telemetry: { gameTick: startTick + attempt }, useAi: false });
+    if (result.decision) return result;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('Фоновое решение не вернулось игровому мосту.');
 }
 
 main().catch((error) => { console.error(error.message); process.exitCode = 1; }).finally(() => {

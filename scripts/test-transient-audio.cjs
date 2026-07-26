@@ -18,14 +18,30 @@ async function main() {
     cwd: root,
     windowsHide: true,
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, PORT: String(port), MYTHOS_DATA_DIR: dataRoot, MYTHOS_AUDIO_TEMP_DIR: audioRoot, OPENAI_API_KEY: '' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      MYTHOS_DATA_DIR: dataRoot,
+      MYTHOS_AUDIO_TEMP_DIR: audioRoot,
+      MYTHOS_VOICE_ASSETS: path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI'),
+      OPENAI_API_KEY: '',
+    },
   });
   let errors = '';
   child.stderr.on('data', (chunk) => { errors += chunk.toString(); });
   await waitForHealth();
   const projects = await get('/api/projects');
   const projectId = projects.activeProjectId;
-  const result = await post('/api/voice/synthesize', { text: 'Проверка одноразовой озвучки.', projectId, voiceEngine: 'system', speechRate: 1 });
+  const startedAt = Date.now();
+  const result = await post('/api/voice/synthesize', {
+    text: 'Проверка быстрой одноразовой озвучки.',
+    projectId,
+    voiceEngine: 'piper',
+    voice: 'ru_RU-dmitri-medium.onnx',
+    speechRate: 1,
+  });
+  const latencyMs = Date.now() - startedAt;
+  assert(result.provider === 'piper' && latencyMs < 10_000, 'Быстрый локальный голос не уложился в допустимую задержку.');
   const filePath = path.join(audioRoot, projectId, result.fileName);
   assert(fs.existsSync(filePath), 'Временный WAV не был создан.');
   const response = await fetch(`http://127.0.0.1:${port}${result.audioUrl}`);
@@ -35,7 +51,21 @@ async function main() {
   assert(!fs.existsSync(filePath), 'WAV остался на диске после передачи для воспроизведения.');
   const storage = await get('/api/storage');
   assert(storage.cacheBytes === 0, 'Кэш аудио не стал пустым после воспроизведения.');
-  process.stdout.write(`${JSON.stringify({ ok: true, bytes, deletedAfterPlayback: true, cacheBytes: storage.cacheBytes })}\n`);
+  await request('/api/projects/settings', 'PATCH', { settings: { deleteTransientAudio: false } });
+  const retained = await post('/api/voice/synthesize', {
+    text: 'Проверка сохранения аудио до ручной очистки.',
+    projectId,
+    voiceEngine: 'piper',
+    voice: 'ru_RU-dmitri-medium.onnx',
+  });
+  const retainedPath = path.join(audioRoot, projectId, retained.fileName);
+  const retainedResponse = await fetch(`http://127.0.0.1:${port}${retained.audioUrl}`);
+  await retainedResponse.arrayBuffer();
+  await delay(1000);
+  assert(fs.existsSync(retainedPath), 'WAV удалился, хотя автоматическая очистка была выключена.');
+  await post('/api/storage/cache/clear', {});
+  assert(!fs.existsSync(retainedPath), 'Ручная очистка не удалила сохранённый WAV.');
+  process.stdout.write(`${JSON.stringify({ ok: true, provider: result.provider, latencyMs, bytes, deletedAfterPlayback: true, retainedWhenDisabled: true, manualCleanup: true, cacheBytes: storage.cacheBytes })}\n`);
   child.kill();
 }
 
@@ -55,7 +85,11 @@ async function get(url) {
 }
 
 async function post(url, body) {
-  const response = await fetch(`http://127.0.0.1:${port}${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return request(url, 'POST', body);
+}
+
+async function request(url, method, body) {
+  const response = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.detail || result.error || `HTTP ${response.status}`);
   return result;

@@ -7,5 +7,5 @@ if (-not (Test-Path -LiteralPath $electron)) {
 }
 
 $process = Start-Process -FilePath $electron -ArgumentList $projectRoot -WorkingDirectory $projectRoot -PassThru
-Write-Host "MYTHOS Story Director запущен как отдельное настольное приложение."
+Write-Host "MAN.GAMES / ЯДРО МИРА запущено как отдельное настольное приложение."
 Wait-Process -Id $process.Id

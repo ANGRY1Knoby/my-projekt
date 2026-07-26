@@ -8,6 +8,7 @@ __pycache__/
 .runtime/
 .runtime-test/
 .smoke-runtime/
+.test-output/
 WorldProjects/
 release/
 generated-mods/

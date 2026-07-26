@@ -77,7 +77,7 @@ async function run() {
   assert.equal(delivered.response.status, 200);
   assert.equal(delivered.body.manual, true);
   assert.equal(delivered.body.decision.weatherDef, 'Rain');
-  process.stdout.write('MYTHOS runtime smoke test passed.\n');
+  process.stdout.write('MAN.GAMES / ЯДРО МИРА runtime smoke test passed.\n');
 }
 
 run().catch((error) => {

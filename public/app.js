@@ -13,9 +13,49 @@ const appState = {
   integrations: null,
   storage: null,
   manualEventPreset: '',
+  language: 'ru',
 };
 
-const labels = { dashboard: 'ДАШБОРД ПОСЕЛЕНИЯ', overview: 'ОБЗОР МИРА', director: 'ДИРЕКТОР СОБЫТИЙ', voice: 'СТУДИЯ ГОЛОСА', integration: 'ИНТЕГРАЦИЯ ИГР', settings: 'НАСТРОЙКИ ДАННЫХ' };
+const translations = {
+  ru: {
+    'nav.overview': 'Обзор',
+    'nav.dashboard': 'Дашборд',
+    'nav.director': 'Директор',
+    'nav.voice': 'Голос',
+    'nav.games': 'Игры',
+    'nav.settings': 'Настройки',
+    'shell.coreStatus': 'СОСТОЯНИЕ ЯДРА',
+    'shell.coreActive': 'ЯДРО АКТИВНО',
+    'settings.eyebrow': 'ПАМЯТЬ И ИНТЕРФЕЙС',
+    'settings.title': 'Настройки',
+    'settings.lead': 'Выберите место для хроник, язык интерфейса и правила хранения временного аудио.',
+    'settings.interface': 'Интерфейс и аудио',
+    'settings.language': 'Язык программы',
+    'settings.deleteAudio': 'Удалять озвучку после воспроизведения',
+    'settings.deleteAudioHint': 'Если выключить, WAV останутся во временном кэше до ручной очистки.',
+  },
+  en: {
+    'nav.overview': 'Overview',
+    'nav.dashboard': 'Dashboard',
+    'nav.director': 'Director',
+    'nav.voice': 'Voice',
+    'nav.games': 'Games',
+    'nav.settings': 'Settings',
+    'shell.coreStatus': 'CORE STATUS',
+    'shell.coreActive': 'CORE ACTIVE',
+    'settings.eyebrow': 'MEMORY AND INTERFACE',
+    'settings.title': 'Settings',
+    'settings.lead': 'Choose the chronicle folder, interface language, and temporary-audio policy.',
+    'settings.interface': 'Interface and audio',
+    'settings.language': 'Application language',
+    'settings.deleteAudio': 'Delete narration after playback',
+    'settings.deleteAudioHint': 'When disabled, WAV files remain in the temporary cache until manual cleanup.',
+  },
+};
+const viewLabels = {
+  ru: { dashboard: 'ДАШБОРД ПОСЕЛЕНИЯ', overview: 'ОБЗОР МИРА', director: 'ДИРЕКТОР СОБЫТИЙ', voice: 'СТУДИЯ ГОЛОСА', integration: 'ИНТЕГРАЦИЯ ИГР', settings: 'НАСТРОЙКИ' },
+  en: { dashboard: 'SETTLEMENT DASHBOARD', overview: 'WORLD OVERVIEW', director: 'EVENT DIRECTOR', voice: 'VOICE STUDIO', integration: 'GAME INTEGRATION', settings: 'SETTINGS' },
+};
 const styleNames = { 'frontier-noir': 'Мрачный фронтир', 'dynasty-drama': 'Драма династии', 'political-fantasy': 'Политическое фэнтези', 'arctic-horror': 'Ледяной ужас', 'epic-chronicle': 'Эпическая хроника', 'space-opera': 'Космическая сага', 'grim-survival': 'Жёсткое выживание', 'absurd-cosmos': 'Абсурдный космос' };
 const styleDescriptions = {
   'frontier-noir': 'Сдержанная пограничная хроника: короткие фразы, последствия решений и редкая надежда.',
@@ -33,6 +73,7 @@ const openAiModels = [
 ];
 
 document.addEventListener('DOMContentLoaded', () => {
+  applyLanguage(localStorage.getItem('world-core-language') || 'ru');
   bindNavigation();
   bindProjects();
   bindDirector();
@@ -53,12 +94,14 @@ function bindNavigation() {
 function activateView(view) {
   document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
   document.querySelectorAll('[data-view-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.viewPanel === view));
+  const labels = viewLabels[appState.language] || viewLabels.ru;
   setText('#currentViewLabel', labels[view] || labels.overview);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function bindProjects() {
-  document.querySelector('#projectSelect').addEventListener('change', async (event) => {
+  const projectSelect = document.querySelector('#projectSelect');
+  projectSelect?.addEventListener('change', async (event) => {
     try {
       await api('/api/projects/select', { method: 'POST', body: { projectId: event.target.value } });
       appState.currentDecision = null;
@@ -67,7 +110,7 @@ function bindProjects() {
     } catch (error) { showToast('Не удалось открыть проект', error.message, true); }
   });
 
-  document.querySelector('#newProjectButton').addEventListener('click', async () => {
+  document.querySelector('#newProjectButton')?.addEventListener('click', async () => {
     const name = window.prompt('Название нового поселения:', 'Новое поселение');
     if (!name?.trim()) return;
     try {
@@ -78,7 +121,7 @@ function bindProjects() {
     } catch (error) { showToast('Проект не создан', error.message, true); }
   });
 
-  document.querySelector('#openChronicleButton').addEventListener('click', async () => {
+  document.querySelector('#openChronicleButton')?.addEventListener('click', async () => {
     try {
       const result = await api('/api/projects/chronicle');
       if (window.mythosDesktop) await window.mythosDesktop.openPath(result.path);
@@ -109,9 +152,9 @@ async function refreshHealth() {
   try {
     const health = await api('/api/health');
     appState.health = health;
-    setText('#sidebarStatus', health.provider === 'ollama' ? 'Ollama подключён' : (health.provider === 'openai' ? 'OpenAI подключён' : 'Автономный режим'));
+    setText('#sidebarStatus', health.provider === 'ollama' ? 'MAN.AI подключён' : (health.provider === 'openai' ? 'OpenAI подключён' : 'Автономный режим'));
     setText('#modelLabel', shortModel(health.model));
-    setText('#aiModeBadge', health.provider === 'ollama' ? 'OLLAMA / LOCAL' : (health.provider === 'openai' ? 'OPENAI + FALLBACK' : 'АВТОНОМНЫЙ'));
+    setText('#aiModeBadge', health.provider === 'ollama' ? 'MAN.AI / LOCAL' : (health.provider === 'openai' ? 'OPENAI + FALLBACK' : 'АВТОНОМНЫЙ'));
     document.querySelector('#useAiToggle').disabled = !health.aiConfigured;
     if (!health.aiConfigured) document.querySelector('#useAiToggle').checked = false;
     refreshProviderModels();
@@ -126,8 +169,10 @@ async function refreshProjects() {
     const result = await api('/api/projects');
     appState.projects = result;
     const select = document.querySelector('#projectSelect');
-    select.innerHTML = result.projects.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)} · ${project.eventCount || 0}</option>`).join('');
-    select.value = result.activeProjectId;
+    if (select) {
+      select.innerHTML = result.projects.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)} · ${project.eventCount || 0}</option>`).join('');
+      select.value = result.activeProjectId;
+    }
     applyProjectSettings(result.active?.settings || {});
   } catch { /* health check shows connection errors */ }
 }
@@ -624,7 +669,7 @@ function renderDashboardSystems(runtime, historyCount) {
   const voiceEngineId = runtime.project?.settings?.voiceEngine || appState.projects?.active?.settings?.voiceEngine || 'system';
   const voiceEngine = appState.voiceCatalog?.engines?.find((engine) => engine.id === voiceEngineId);
   setText('#dashboardGameStatus', gameConnected ? `${live.game || 'Игра'} передаёт данные` : 'Не подключена');
-  setText('#dashboardAiStatus', provider === 'ollama' ? `Ollama · ${shortModel(appState.health?.model)}` : (provider === 'openai' ? `OpenAI · ${shortModel(appState.health?.model)}` : 'Автономные правила'));
+  setText('#dashboardAiStatus', provider === 'ollama' ? 'MAN.AI · локально' : (provider === 'openai' ? `OpenAI · ${shortModel(appState.health?.model)}` : 'Автономные правила'));
   setText('#dashboardVoiceStatus', voiceEngine ? `${voiceEngine.name}${voiceEngine.available ? ' · готов' : ' · недоступен'}` : 'Системный голос · готов');
   setText('#dashboardMemoryStatus', `${pluralEvents(historyCount)} в хронике`);
   setSystemLight('#dashboardGameLight', gameConnected, false);
@@ -722,8 +767,7 @@ function refreshProviderModels() {
   const provider = document.querySelector('#providerSelect').value;
   const select = document.querySelector('#modelSelect');
   const current = select.value;
-  const ollamaModels = appState.health?.providers?.ollama?.models || [];
-  const values = provider === 'openai' ? openAiModels : (ollamaModels.length ? ollamaModels.map((model) => [model, `${model} · локально`]) : [['qwen3:14b', 'Qwen 3 14B · локально']]);
+  const values = provider === 'openai' ? openAiModels : [['man-ai:latest', 'MAN.AI · локальная модель']];
   select.innerHTML = values.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
   if (values.some(([value]) => value === current)) select.value = current;
   select.disabled = provider === 'offline';
@@ -766,9 +810,8 @@ function renderDecision(decision, animate = true) {
   const content = document.querySelector('#decisionContent'); content.classList.remove('hidden');
   if (animate) content.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 350, easing: 'ease-out' });
   setText('#decisionCategory', categoryNames[decision.category] || 'СОБЫТИЕ');
-  setText('#decisionProvider', String(decision.provider).startsWith('ollama/') ? 'OLLAMA / LOCAL' : (decision.provider === 'openai' ? 'OPENAI / LIVE' : 'OFFLINE / LOCAL'));
   setText('#decisionTitle', decision.title); setText('#decisionNarration', decision.narration); setText('#decisionIncident', decision.incidentDef !== 'None' ? decision.incidentDef : (decision.weatherDef && decision.weatherDef !== 'None' ? `ПОГОДА · ${decision.weatherDef}` : 'Повествование'));
-  setText('#decisionSeverity', `${decision.severity} / 10`); setText('#decisionDelay', `${decision.delaySeconds} сек.`); setText('#decisionRationale', decision.rationale);
+  setText('#decisionSeverity', `${decision.severity} / 10`); setText('#decisionDelay', `${decision.delaySeconds} сек.`);
   setText('#nextCategory', categoryNames[decision.category] || 'НОВЫЙ ТАКТ'); setText('#nextTitle', decision.title); setText('#nextNarration', decision.narration);
   document.querySelector('#voiceText').value = decision.narration;
 }
@@ -830,12 +873,18 @@ function configureVoiceOptions() {
     model.innerHTML = models.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
     voice.innerHTML = (cosyEngine?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
     if (!voice.options.length) voice.innerHTML = '<option value="">Добавьте референс в PortableAI/CosyVoice/voices</option>';
-    setText('#voiceNote', 'CosyVoice 3 использует локальные референсы. На CPU режим реального времени направляет срочные реплики в OpenAI TTS-1; отключите переключатель, если готовы ждать полностью локальное качество.');
+    setText('#voiceNote', 'CosyVoice 3 сохраняет качество для несрочной озвучки. В реальном времени приложение автоматически использует управляемый нейроголос OpenAI или быстрый локальный Piper — без минутного ожидания.');
+  } else if (engine === 'piper') {
+    const piperEngine = appState.voiceCatalog?.engines?.find((item) => item.id === 'piper');
+    model.innerHTML = '<option value="piper-onnx">Piper ONNX · реальное время</option>';
+    voice.innerHTML = (piperEngine?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
+    if (!voice.options.length) voice.innerHTML = '<option value="">Голоса Piper не установлены</option>';
+    setText('#voiceNote', 'Piper работает полностью локально и рассчитан на немедленную озвучку игровых событий. Выберите один из русских нейроголосов.');
   } else {
     model.innerHTML = '<option value="tts-1-hd">TTS-1 HD · качество</option><option value="gpt-4o-mini-tts">GPT-4o mini TTS · управляемый</option><option value="gpt-audio-1.5">GPT Audio 1.5 · реалистичный</option><option value="tts-1">TTS-1 · быстро</option>';
     voice.innerHTML = (appState.voiceCatalog?.voices || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.character)}</option>`).join('');
     if (!voice.options.length) voice.innerHTML = '<option value="onyx">Onyx · глубокий голос хроники</option>';
-    setText('#voiceNote', 'OpenAI Neural Voice требует интернет и доступную квоту API. При ошибке ядро автоматически использует голос Windows.');
+    setText('#voiceNote', 'OpenAI Neural Voice требует интернет и доступную квоту API. При ошибке приложение сначала использует быстрый локальный Piper.');
   }
 }
 
@@ -869,12 +918,14 @@ function voiceSettings(options = {}) {
     voiceEngine: value('#voiceEngineSelect'), voiceModel: value('#voiceModelSelect'), voice: value('#voiceSelect'), voiceStyle: appState.style,
     voiceTemperament: value('#voiceTemperamentSelect'),
     speechRate: numberValue('#rateRange'), speechPitch: numberValue('#pitchRange'), realtimeVoice: document.querySelector('#realtimeVoiceToggle').checked, autoNarrate: document.querySelector('#autoNarrateToggle').checked,
+    deleteTransientAudio: document.querySelector('#deleteTransientAudioToggle')?.checked !== false,
+    interfaceLanguage: value('#interfaceLanguageSelect') || current.interfaceLanguage || 'ru',
     autoDirector: current.autoDirector !== false,
     directorStyle: includeDirector ? appState.style : (current.directorStyle || appState.style),
     directorTension: includeDirector ? numberValue('#tensionRange') : (current.directorTension ?? 58),
     directorMercy: includeDirector ? numberValue('#mercyRange') : (current.directorMercy ?? 42),
     aiProvider: includeDirector ? provider : (current.aiProvider || 'auto'),
-    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'qwen3:14b'),
+    ollamaModel: includeDirector && provider !== 'openai' ? chosenModel : (current.ollamaModel || 'man-ai:latest'),
     openaiModel: includeDirector && provider === 'openai' ? chosenModel : (current.openaiModel || 'gpt-5.6-sol'),
     periodicDirection: current.periodicDirection !== false,
   };
@@ -895,6 +946,12 @@ function applyProjectSettings(settings) {
   if (settings.speechPitch) document.querySelector('#pitchRange').value = settings.speechPitch;
   document.querySelector('#realtimeVoiceToggle').checked = settings.realtimeVoice !== false;
   document.querySelector('#autoNarrateToggle').checked = settings.autoNarrate !== false;
+  const language = ['ru', 'en'].includes(settings.interfaceLanguage) ? settings.interfaceLanguage : 'ru';
+  const languageSelect = document.querySelector('#interfaceLanguageSelect');
+  if (languageSelect) languageSelect.value = language;
+  const deleteAudioToggle = document.querySelector('#deleteTransientAudioToggle');
+  if (deleteAudioToggle) deleteAudioToggle.checked = settings.deleteTransientAudio !== false;
+  applyLanguage(language);
   configureVoiceOptions();
   if (settings.voiceModel && [...document.querySelector('#voiceModelSelect').options].some((option) => option.value === settings.voiceModel)) document.querySelector('#voiceModelSelect').value = settings.voiceModel;
   if (settings.voice && [...document.querySelector('#voiceSelect').options].some((option) => option.value === settings.voice)) document.querySelector('#voiceSelect').value = settings.voice;
@@ -940,8 +997,8 @@ function stopSpeaking() { if (appState.currentAudio) { appState.currentAudio.pau
 
 function bindStorageSettings() {
   document.querySelector('#pickHistoryPath').addEventListener('click', async () => {
-    if (!window.mythosDesktop) return showToast('Только настольная версия', 'Выбор папки доступен в MYTHOS Story Director.exe.', true);
-    const chosen = await window.mythosDesktop.pickDirectory('Выберите папку для историй MYTHOS');
+    if (!window.mythosDesktop) return showToast('Только настольная версия', 'Выбор папки доступен в MAN.GAMES WORLD CORE.exe.', true);
+    const chosen = await window.mythosDesktop.pickDirectory('Выберите папку для историй ЯДРА МИРА');
     if (!chosen) return;
     const input = document.querySelector('#historyPathInput');
     input.value = chosen;
@@ -957,10 +1014,45 @@ function bindStorageSettings() {
   document.querySelector('#refreshStorage').addEventListener('click', refreshStorage);
   document.querySelector('#clearStorageCache').addEventListener('click', clearStorageCache);
   document.querySelector('#resetCurrentHistory').addEventListener('click', resetCurrentHistory);
+  document.querySelector('#interfaceLanguageSelect').addEventListener('change', async (event) => {
+    applyLanguage(event.target.value);
+    await saveInterfaceSettings();
+  });
+  document.querySelector('#deleteTransientAudioToggle').addEventListener('change', saveInterfaceSettings);
+}
+
+async function saveInterfaceSettings() {
+  if (!appState.projects?.active) return;
+  try {
+    const settings = {
+      interfaceLanguage: value('#interfaceLanguageSelect') || 'ru',
+      deleteTransientAudio: document.querySelector('#deleteTransientAudioToggle').checked,
+    };
+    const result = await api('/api/projects/settings', { method: 'PATCH', body: { settings } });
+    appState.projects.active = result.project;
+  } catch (error) {
+    showToast('Настройки не сохранены', error.message, true);
+  }
+}
+
+function applyLanguage(language) {
+  const selected = ['ru', 'en'].includes(language) ? language : 'ru';
+  appState.language = selected;
+  document.documentElement.lang = selected;
+  localStorage.setItem('world-core-language', selected);
+  const dictionary = translations[selected] || translations.ru;
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    const translated = dictionary[element.dataset.i18n];
+    if (translated) element.textContent = translated;
+  });
+  setText('#sidebarLanguage', selected.toUpperCase());
+  const activeView = document.querySelector('.nav-item.active')?.dataset.view || 'overview';
+  const labels = viewLabels[selected] || viewLabels.ru;
+  setText('#currentViewLabel', labels[activeView] || labels.overview);
 }
 
 async function applyHistoryPath() {
-  if (!window.mythosDesktop) return showToast('Только настольная версия', 'Путь сохраняется через MYTHOS Story Director.exe.', true);
+  if (!window.mythosDesktop) return showToast('Только настольная версия', 'Путь сохраняется через MAN.GAMES WORLD CORE.exe.', true);
   const targetPath = value('#historyPathInput').trim();
   if (!targetPath) return showToast('Папка не выбрана', 'Укажите папку для хранения историй.', true);
   const migrate = document.querySelector('#migrateHistoryToggle').checked;
@@ -1046,7 +1138,7 @@ function selectGame(gameId) {
   setText('#gamePathLabel', norland ? 'Папка Norland' : 'Папка RimWorld');
   document.querySelector('#gamePathInput').value = appState.integrations?.[gameId]?.gamePath || '';
   document.querySelector('#gamePathInput').placeholder = norland ? 'Автоопределение Norland в Steam' : 'Автоопределение RimWorld в Steam';
-  setText('#gamePathHint', norland ? 'Файлы игры не изменяются: ядро наблюдает журналы и новые снимки сохранения.' : 'Будет создан новый пакет Mods\\MYTHOS-Story-Director, видимый в меню Mods.');
+  setText('#gamePathHint', norland ? 'Файлы игры не изменяются: ядро наблюдает журналы и новые снимки сохранения.' : 'Будет создан новый мод MAN.GAMES / ЯДРО МИРА, видимый в меню Mods.');
   document.querySelector('#installButton span').textContent = norland ? (appState.integrations?.norland?.running ? 'Наблюдатель уже работает' : 'Подключить наблюдатель Norland') : 'Создать и установить новый мод';
   renderGameDashboard(appState.runtime || {});
 }
@@ -1062,7 +1154,7 @@ async function installSelectedGame(event) {
       setText('#installResultLabel', 'НАБЛЮДАТЕЛЬ ЗАПУЩЕН'); setText('#installResultTitle', 'Norland Chronicle Link');
       setText('#installResultText', 'Ядро отслеживает изменения сохранений и доступных журналов. Новые наблюдения попадают в хронику и автономно озвучиваются.'); setText('#installResultPath', result.dataPath);
     } else {
-      setText('#installResultLabel', result.visible && result.build.success ? 'НОВЫЙ МОД УСТАНОВЛЕН' : 'МОД СОЗДАН'); setText('#installResultTitle', result.displayName || 'MYTHOS Story Director');
+      setText('#installResultLabel', result.visible && result.build.success ? 'НОВЫЙ МОД УСТАНОВЛЕН' : 'МОД СОЗДАН'); setText('#installResultTitle', result.displayName || 'MAN.GAMES / ЯДРО МИРА');
       setText('#installResultText', `${result.build.message} ${result.nextStep}`); setText('#installResultPath', result.modPath);
     }
     document.querySelector('#installResult').classList.remove('hidden');
@@ -1090,7 +1182,10 @@ function worldEventType(value) { return ({ letter: 'ПИСЬМО', message: 'С�
 function formatTime(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? 'сейчас' : date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 function formatWealth(value) { const n = Number(value || 0); if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')}m`; if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')}k`; return String(n); }
 function formatBytes(valueToSet) { const bytes = Math.max(0, Number(valueToSet) || 0); if (bytes < 1024) return `${bytes} Б`; if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1).replace('.', ',')} КБ`; if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} МБ`; return `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ`; }
-function shortModel(model) { return String(model || 'offline').replace('gpt-', '').replace('-sol', ' sol').replace('-terra', ' terra').replace('-luna', ' luna'); }
+function shortModel(model) {
+  if (String(model || '').toLowerCase().startsWith('man-ai')) return 'MAN.AI';
+  return String(model || 'offline').replace('gpt-', '').replace('-sol', ' sol').replace('-terra', ' terra').replace('-luna', ' luna');
+}
 function pluralEvents(count) { const ending = count % 10 === 1 && count % 100 !== 11 ? 'событие' : ([2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'события' : 'событий'); return `${count} ${ending}`; }
 function pluralProjects(count) { const ending = count % 10 === 1 && count % 100 !== 11 ? 'проект' : ([2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'проекта' : 'проектов'); return `${count} ${ending}`; }
 function setText(selector, valueToSet) { const element = document.querySelector(selector); if (element) element.textContent = valueToSet; }

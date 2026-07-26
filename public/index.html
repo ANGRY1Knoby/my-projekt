@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0d0c">
-  <title>MYTHOS//CORE — директор историй</title>
+  <title>MAN.GAMES / ЯДРО МИРА</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
@@ -16,63 +16,57 @@
 
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="#" aria-label="MYTHOS CORE">
+      <a class="brand" href="#" aria-label="MAN.GAMES ЯДРО МИРА">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 42 42"><path d="M21 3.8 35.6 12v18L21 38.2 6.4 30V12L21 3.8Z"/><path d="m13.4 17.1 7.6-4.3 7.6 4.3v8.7L21 30.2l-7.6-4.4v-8.7Z"/><circle cx="21" cy="21.5" r="2.8"/></svg>
         </span>
-        <span><b>MYTHOS</b><small>// CORE 01</small></span>
+        <span><b>MAN.GAMES</b><small>ЯДРО МИРА</small></span>
       </a>
 
       <nav class="main-nav" aria-label="Основная навигация">
         <button class="nav-item active" data-view="overview">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg></span>
-          Обзор
+          <span data-i18n="nav.overview">Обзор</span>
         </button>
         <button class="nav-item" data-view="dashboard">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 19V9m5 10V5m6 14v-7m5 7V3"/><path d="M3 19h18"/></svg></span>
-          Дашборд
+          <span data-i18n="nav.dashboard">Дашборд</span>
         </button>
         <button class="nav-item" data-view="director">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12"/><circle cx="12" cy="12" r="4"/></svg></span>
-          Директор
+          <span data-i18n="nav.director">Директор</span>
         </button>
         <button class="nav-item" data-view="voice">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></svg></span>
-          Голос
+          <span data-i18n="nav.voice">Голос</span>
         </button>
         <button class="nav-item" data-view="integration">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M8 12h8m-4-4v8"/><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M7 9h.01M17 15h.01"/></svg></span>
-          Игры
+          <span data-i18n="nav.games">Игры</span>
         </button>
         <button class="nav-item" data-view="settings">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.96 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.6 8.96a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.08V3h4v.08a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg></span>
-          Настройки
+          <span data-i18n="nav.settings">Настройки</span>
         </button>
       </nav>
 
       <div class="sidebar-bottom">
         <div class="core-status">
           <span class="pulse-dot"></span>
-          <div><small>СОСТОЯНИЕ ЯДРА</small><b id="sidebarStatus">Синхронизация</b></div>
+          <div><small data-i18n="shell.coreStatus">СОСТОЯНИЕ ЯДРА</small><b id="sidebarStatus">Синхронизация</b></div>
         </div>
-        <div class="sidebar-version"><span>v0.6.0 / DESKTOP</span><span>RU</span></div>
+        <div class="sidebar-version"><span>v0.9.0 / DESKTOP</span><span id="sidebarLanguage">RU</span></div>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
-        <div class="breadcrumb"><span>MYTHOS</span><i>/</i><b id="currentViewLabel">ОБЗОР МИРА</b></div>
-        <div class="project-switcher">
-          <span><small>ПОСЕЛЕНИЕ</small><select id="projectSelect" aria-label="Активное поселение"></select></span>
-          <button id="newProjectButton" title="Новое поселение">+</button>
-          <button id="openChronicleButton" title="Открыть файл хроники"><svg viewBox="0 0 24 24"><path d="M4 4h10l4 4v12H4V4Z"/><path d="M14 4v5h5M8 13h6m-6 3h6"/></svg></button>
-        </div>
+        <div class="breadcrumb"><span>MAN.GAMES</span><i>/</i><b id="currentViewLabel">ОБЗОР МИРА</b></div>
         <div class="top-actions">
           <button class="icon-button" id="refreshButton" title="Обновить состояние" aria-label="Обновить состояние">
             <svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0-14.8-4M4 4v5h5m-5 4a8.1 8.1 0 0 0 14.8 4M20 20v-5h-5"/></svg>
           </button>
-          <div class="connection-pill"><span></span><b>ЯДРО АКТИВНО</b><small id="modelLabel">offline</small></div>
-          <button class="avatar" aria-label="Локальный профиль">WD</button>
+          <div class="connection-pill"><span></span><b data-i18n="shell.coreActive">ЯДРО АКТИВНО</b><small id="modelLabel">offline</small></div>
         </div>
       </header>
 
@@ -192,7 +186,7 @@
               <div><small>РИСК СРЫВА</small><b id="breakRisksValue">0</b></div>
             </div>
             <div class="summary-columns">
-              <section><div class="summary-title"><b>Жители</b><small>настроение · здоровье · текущая работа</small></div><div class="colonist-roster empty" id="colonistRoster">Данные появятся после загрузки мира с модом MYTHOS.</div></section>
+              <section><div class="summary-title"><b>Жители</b><small>настроение · здоровье · текущая работа</small></div><div class="colonist-roster empty" id="colonistRoster">Данные появятся после загрузки мира с модом ЯДРО МИРА.</div></section>
               <section><div class="summary-title"><b>Новые события игры</b><small>только после точки загрузки</small></div><div class="game-event-feed empty" id="gameEventFeed">Старые письма сохранения не озвучиваются.</div></section>
             </div>
           </article>
@@ -246,8 +240,8 @@
               <label class="range-field"><span><b>Милосердие</b><output id="mercyOutput">42</output></span><input id="mercyRange" type="range" min="0" max="100" value="42"></label>
               <div class="form-grid two">
                 <label class="field"><span>Модель поведения рассказчика</span><select id="directorStyle"><option value="frontier-noir">Мрачный фронтир</option><option value="dynasty-drama">Семейная драма</option><option value="political-fantasy">Политическое фэнтези · интриги престолов</option><option value="arctic-horror">Ледяной ужас</option><option value="epic-chronicle">Эпическая хроника</option><option value="space-opera">Космическая сага</option><option value="grim-survival">Жёсткое выживание</option><option value="absurd-cosmos">Абсурдный космос</option></select></label>
-                <label class="field"><span>Провайдер ИИ</span><select id="providerSelect"><option value="auto">Авто · Ollama → OpenAI</option><option value="ollama">Ollama · локально</option><option value="openai">OpenAI · облако</option><option value="offline">Без нейросети</option></select></label>
-                <label class="field"><span>Модель</span><select id="modelSelect"><option value="qwen3:14b">Qwen 3 14B · локально</option><option value="gemma4:e4b">Gemma 4 E4B · локально</option></select></label>
+                <label class="field"><span>Провайдер ИИ</span><select id="providerSelect"><option value="auto">Авто · MAN.AI → OpenAI</option><option value="ollama">MAN.AI · локально</option><option value="openai">OpenAI · облако</option><option value="offline">Без нейросети</option></select></label>
+                <label class="field"><span>Модель</span><select id="modelSelect"><option value="man-ai:latest">MAN.AI · локальная модель</option></select></label>
               </div>
               <p class="profile-explanation" id="profileExplanation">Сдержанная пограничная хроника: короткие фразы, последствия решений и редкая надежда.</p>
               <label class="toggle-row"><input id="useAiToggle" type="checkbox" checked><span></span><div><b>Использовать ИИ-режиссёра</b><small>Профиль применяется после нажатия «Принять изменения», без перезапуска игры</small></div></label>
@@ -278,14 +272,13 @@
                   <h3>Ядро ждёт данные</h3><p>После запуска здесь появятся событие, обоснование решения и готовая реплика рассказчика.</p>
                 </div>
                 <div class="decision-content hidden" id="decisionContent">
-                  <div class="decision-top"><span class="category-chip" id="decisionCategory">MYSTERY</span><span class="provider-chip" id="decisionProvider">AI</span></div>
+                  <div class="decision-top"><span class="category-chip" id="decisionCategory">MYSTERY</span></div>
                   <h2 id="decisionTitle">Событие</h2>
                   <p class="decision-narration" id="decisionNarration"></p>
                   <button class="voice-action" id="narrateDecision" type="button"><span class="sound-bars"><i></i><i></i><i></i><i></i></span><b>Озвучить реплику</b></button>
                   <div class="decision-data">
                     <div><small>INCIDENT DEF</small><b id="decisionIncident">—</b></div><div><small>СЛОЖНОСТЬ</small><b id="decisionSeverity">—</b></div><div><small>ЗАДЕРЖКА</small><b id="decisionDelay">—</b></div>
                   </div>
-                  <div class="rationale-box"><small>ПОЧЕМУ ЯДРО РЕШИЛО ТАК</small><p id="decisionRationale"></p></div>
                 </div>
               </article>
               <article class="chronicle-card panel">
@@ -320,7 +313,7 @@
                 <small>ПРОСЛУШИВАНИЕ</small><h2 id="activeVoiceStyle">Мрачный фронтир</h2>
               </div>
               <div class="form-grid two">
-                <label class="field"><span>Движок озвучки</span><select id="voiceEngineSelect"><option value="system">Windows Speech · локально</option><option value="cosyvoice">CosyVoice 3 · нейроголос</option><option value="openai">OpenAI Neural Voice</option></select></label>
+                <label class="field"><span>Движок озвучки</span><select id="voiceEngineSelect"><option value="system">Windows Speech · локально</option><option value="cosyvoice">CosyVoice 3 · качество</option><option value="piper">Piper Neural · быстро локально</option><option value="openai">OpenAI Neural Voice</option></select></label>
                 <label class="field"><span>Модель</span><select id="voiceModelSelect"><option value="tts-1-hd">TTS-1 HD · качество</option><option value="gpt-4o-mini-tts">GPT-4o mini TTS · управляемый</option><option value="gpt-audio-1.5">GPT Audio 1.5 · реалистичный</option><option value="tts-1">TTS-1 · быстро</option></select></label>
               </div>
               <div class="form-grid two">
@@ -332,7 +325,7 @@
                 <label class="range-field"><span><b>Высота</b><output id="pitchOutput">0.78</output></span><input id="pitchRange" type="range" min="0.5" max="1.5" value="0.78" step="0.01"></label>
               </div>
               <label class="field"><span>Текст для прослушивания</span><textarea id="voiceText" rows="5">Над Рассветным пределом снова сгущается пыль. Горизонт хранит свои намерения — и сегодня он решил заговорить первым.</textarea></label>
-              <label class="toggle-row compact-toggle"><input id="realtimeVoiceToggle" type="checkbox" checked><span></span><div><b>Режим реального времени</b><small>На CPU срочные реплики CosyVoice озвучиваются быстрым OpenAI TTS-1; отключите для локального качества без ограничения времени</small></div></label>
+              <label class="toggle-row compact-toggle"><input id="realtimeVoiceToggle" type="checkbox" checked><span></span><div><b>Режим реального времени</b><small>Срочные реплики CosyVoice идут через быстрый управляемый нейроголос OpenAI или локальный Piper; отключите только для ожидания CosyVoice без ограничения времени</small></div></label>
               <label class="toggle-row compact-toggle"><input id="autoNarrateToggle" type="checkbox" checked><span></span><div><b>Автоматически озвучивать события</b><small>Новые решения из игры произносятся без нажатия кнопки</small></div></label>
               <div class="voice-buttons"><button class="primary-button" id="playVoice"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5Z"/></svg><span>Прослушать</span></button><button class="secondary-button" id="stopVoice">Остановить</button></div>
               <p class="voice-note" id="voiceNote"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg> Windows Speech работает полностью локально. При недоступности выбранного нейродвижка ядро автоматически использует системный голос.</p>
@@ -343,7 +336,7 @@
         <section class="view" data-view-panel="integration">
           <div class="page-intro integration-intro">
             <div><div class="eyebrow"><span></span> МАСТЕР ИНТЕГРАЦИИ</div><h1>Подключить <em>игру</em></h1><p>Для RimWorld создаётся самостоятельный выбираемый мод. Для Norland включается наблюдатель журналов и сохранений без изменения файлов игры.</p></div>
-            <div class="protocol-badge"><small>ПРОТОКОЛ</small><b>MYTHOS LINK / 3</b><span>LOCAL ONLY</span></div>
+            <div class="protocol-badge"><small>ПРОТОКОЛ</small><b>WORLD CORE LINK / 4</b><span>LOCAL ONLY</span></div>
           </div>
 
           <div class="integration-layout">
@@ -377,7 +370,7 @@
                 <div><span>01</span><b>ИГРА</b><small>Состояние мира</small></div><i><svg viewBox="0 0 60 16"><path d="M1 8h54m-6-6 6 6-6 6"/></svg></i><div class="active"><span>02</span><b id="adapterTypeLabel">МОД-МОСТ</b><small id="adapterTypeDetail">Локальный JSON</small></div><i><svg viewBox="0 0 60 16"><path d="M1 8h54m-6-6 6 6-6 6"/></svg></i><div><span>03</span><b>ЯДРО</b><small>Решение ИИ</small></div>
               </div>
               <form id="installForm">
-                <label class="field path-field"><span id="gamePathLabel">Папка RimWorld</span><div><input id="gamePathInput" placeholder="Автоопределение Steam-библиотеки"><button type="button" id="detectPath" title="Выбрать папку"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3V6Z"/></svg></button></div><small id="gamePathHint">Будет создан новый пакет <b>Mods\MYTHOS-Story-Director</b>, видимый в меню Mods.</small></label>
+                <label class="field path-field"><span id="gamePathLabel">Папка RimWorld</span><div><input id="gamePathInput" placeholder="Автоопределение Steam-библиотеки"><button type="button" id="detectPath" title="Выбрать папку"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3V6Z"/></svg></button></div><small id="gamePathHint">Будет создан новый мод MAN.GAMES / ЯДРО МИРА, видимый в меню Mods.</small></label>
                 <label class="field path-field norland-only hidden"><span>Папка данных Norland</span><div><input id="norlandDataInput" placeholder="%LOCALAPPDATA%\Strategy"><button type="button" id="detectNorlandData"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3V6Z"/></svg></button></div><small>Наблюдение ведётся за <b>saves\*.norland</b> и доступными журналами только на чтение.</small></label>
                 <label class="field"><span>Адрес ядра</span><input id="bridgeUrlInput" value="http://127.0.0.1:4173"></label>
                 <div class="install-options">
@@ -389,7 +382,7 @@
               </form>
               <div class="install-result hidden" id="installResult">
                 <span class="result-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
-                <div><small id="installResultLabel">ИНТЕГРАЦИЯ ГОТОВА</small><b id="installResultTitle">MYTHOS Story Director</b><p id="installResultText"></p><code id="installResultPath"></code></div>
+                <div><small id="installResultLabel">ИНТЕГРАЦИЯ ГОТОВА</small><b id="installResultTitle">MAN.GAMES / ЯДРО МИРА</b><p id="installResultText"></p><code id="installResultPath"></code></div>
               </div>
             </article>
           </div>
@@ -434,14 +427,13 @@
 
         <section class="view" data-view-panel="settings">
           <div class="page-intro settings-intro">
-            <div><div class="eyebrow"><span></span> ПАМЯТЬ И ХРАНИЛИЩЕ</div><h1>Настройки <em>данных</em></h1><p>Выберите место для хроник игровых миров, контролируйте объём памяти и очищайте только те данные, которые больше не нужны.</p></div>
-            <div class="protocol-badge"><small>ПОЛИТИКА АУДИО</small><b>ОДНОРАЗОВЫЕ ФАЙЛЫ</b><span>DELETE AFTER PLAY</span></div>
+            <div><div class="eyebrow"><span></span> <span data-i18n="settings.eyebrow">ПАМЯТЬ И ИНТЕРФЕЙС</span></div><h1 data-i18n="settings.title">Настройки</h1><p data-i18n="settings.lead">Выберите место для хроник, язык интерфейса и правила хранения временного аудио.</p></div>
           </div>
 
           <div class="settings-layout">
             <article class="storage-location panel">
               <div class="panel-heading compact"><div><span class="section-index">01</span><h2>Папка историй</h2></div><span class="settings-status" id="storagePathStatus">ТЕКУЩАЯ</span></div>
-              <p class="settings-description">В этой папке MYTHOS создаёт отдельную память для каждого сохранения RimWorld и Norland.</p>
+              <p class="settings-description">В этой папке ЯДРО МИРА создаёт отдельную память для каждого сохранения RimWorld и Norland.</p>
               <label class="field path-field"><span>Расположение WorldProjects</span><div><input id="historyPathInput" readonly placeholder="Загрузка текущего пути…"><button type="button" id="pickHistoryPath" title="Выбрать папку"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3V6Z"/></svg></button></div></label>
               <label class="toggle-row"><input id="migrateHistoryToggle" type="checkbox" checked><span></span><div><b>Перенести существующие хроники</b><small>Текущие проекты будут скопированы в выбранную папку перед переключением.</small></div></label>
               <div class="settings-actions"><button class="secondary-button" id="openHistoryFolder">Открыть текущую папку</button><button class="primary-button" id="applyHistoryPath">Сохранить и перезапустить</button></div>
@@ -450,7 +442,7 @@
 
             <article class="storage-usage panel">
               <div class="panel-heading compact"><div><span class="section-index">02</span><h2>Место на диске</h2></div><button class="ghost-button" id="refreshStorage">Обновить</button></div>
-              <div class="storage-total"><small>ВСЕ ДАННЫЕ MYTHOS</small><strong id="storageTotalValue">—</strong><span id="storageProjectCount">— проектов</span></div>
+              <div class="storage-total"><small>ВСЕ ДАННЫЕ ЯДРА МИРА</small><strong id="storageTotalValue">—</strong><span id="storageProjectCount">— проектов</span></div>
               <div class="storage-bars">
                 <div><span><b>Истории миров</b><em id="storageHistoryValue">—</em></span><div><i id="storageHistoryBar"></i></div><small>хроники, события, состояния и привязки сохранений</small></div>
                 <div class="cache"><span><b>Временный кэш</b><em id="storageCacheValue">—</em></span><div><i id="storageCacheBar"></i></div><small id="storageCacheFiles">одноразовые аудиофайлы</small></div>
@@ -458,10 +450,12 @@
               <button class="secondary-button full cache-clear-button" id="clearStorageCache">Очистить временный кэш</button>
             </article>
 
-            <article class="audio-policy panel">
-              <div class="panel-heading compact"><div><span class="section-index">03</span><h2>Одноразовая озвучка</h2></div><span class="live-label"><i></i> АКТИВНО</span></div>
-              <div class="audio-policy-flow"><div><span>1</span><b>СОБЫТИЕ</b></div><i>→</i><div><span>2</span><b>ВРЕМЕННЫЙ WAV</b></div><i>→</i><div><span>3</span><b>ВОСПРОИЗВЕДЕНИЕ</b></div><i>→</i><div class="deleted"><span>4</span><b>УДАЛЕНИЕ</b></div></div>
-              <p>Аудио создаётся во временной системной папке, удаляется после завершения или остановки воспроизведения и не попадает в папку истории. Невостребованный файл автоматически исчезает не позднее чем через 15 минут.</p>
+            <article class="interface-settings panel">
+              <div class="panel-heading compact"><div><span class="section-index">03</span><h2 data-i18n="settings.interface">Интерфейс и аудио</h2></div></div>
+              <div class="compact-settings-stack">
+                <label class="field"><span data-i18n="settings.language">Язык программы</span><select id="interfaceLanguageSelect"><option value="ru">Русский</option><option value="en">English</option></select></label>
+                <label class="toggle-row compact-toggle"><input id="deleteTransientAudioToggle" type="checkbox" checked><span></span><div><b data-i18n="settings.deleteAudio">Удалять озвучку после воспроизведения</b><small data-i18n="settings.deleteAudioHint">Если выключить, WAV останутся во временном кэше до ручной очистки.</small></div></label>
+              </div>
             </article>
 
             <article class="history-danger panel">

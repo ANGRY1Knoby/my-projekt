@@ -9,7 +9,7 @@ process.env.PORT = '4182';
 process.env.HOST = '127.0.0.1';
 process.env.MYTHOS_DATA_DIR = runtimeRoot;
 process.env.MYTHOS_AUDIO_TEMP_DIR = path.join(runtimeRoot, 'audio');
-process.env.MYTHOS_VOICE_ASSETS = path.join(root, 'release', 'MYTHOS Story Director-portable-win64', 'PortableAI');
+process.env.MYTHOS_VOICE_ASSETS = path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI');
 
 const { server, voiceManager } = require('../server');
 

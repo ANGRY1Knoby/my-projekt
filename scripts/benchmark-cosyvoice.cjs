@@ -7,7 +7,7 @@ const { VoiceManager } = require('../lib/voice-manager');
 
 const root = path.join(__dirname, '..');
 const benchRoot = path.join(root, '.voice-benchmark');
-const assetsRoot = path.join(root, 'release', 'MYTHOS Story Director-portable-win64', 'PortableAI');
+const assetsRoot = path.join(root, 'release', 'MAN.GAMES WORLD CORE-portable-win64', 'PortableAI');
 process.env.MYTHOS_AUDIO_TEMP_DIR = path.join(benchRoot, 'audio');
 
 async function run() {

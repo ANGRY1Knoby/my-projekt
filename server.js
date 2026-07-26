@@ -23,12 +23,15 @@ if (process.env.MYTHOS_ENV_FILE) loadEnvFile(path.resolve(process.env.MYTHOS_ENV
 const projectStore = new ProjectStore({ root: process.env.MYTHOS_DATA_DIR || path.join(ROOT, 'WorldProjects') });
 const projectReady = projectStore.init();
 const voiceManager = new VoiceManager({ store: projectStore, appRoot: ROOT, legacyRoot: process.env.MYTHOS_VOICE_ASSETS });
+const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+const MAN_AI_MODEL = process.env.OLLAMA_MODEL || 'man-ai:latest';
 let norlandNarrationInFlight = false;
 let narrationWorkerRunning = false;
 let pendingNarration = null;
 const norlandAdapter = new NorlandAdapter({ onObservations: handleNorlandObservations });
 const liveGameSessions = new Map();
 const pendingGameDecisions = new Map();
+const directorJobs = new Map();
 
 const DIRECTOR_INCIDENTS = [
   'None', 'TraderCaravanArrival', 'ResourcePodCrash', 'WandererJoin', 'RaidEnemy', 'ManhunterPack', 'RefugeePodCrash',
@@ -54,8 +57,6 @@ const runtime = {
   history: [],
   liveState: { connected: false, phase: 'waiting', game: '', lastSeenAt: null, sessionId: '' },
 };
-
-projectReady.then(() => voiceManager.warmup()).catch((error) => console.warn(`Фоновый прогрев CosyVoice пропущен: ${error.message}`));
 
 const gameCatalog = [
   {
@@ -112,11 +113,11 @@ const server = http.createServer(async (req, res) => {
       const ollama = await getOllamaStatus();
       return json(res, 200, {
         ok: true,
-        service: 'MYTHOS//CORE',
+        service: 'MAN.GAMES / ЯДРО МИРА',
         desktop: Boolean(process.env.MYTHOS_DESKTOP),
         aiConfigured: ollama.available || Boolean(process.env.OPENAI_API_KEY),
         provider: ollama.available ? 'ollama' : (process.env.OPENAI_API_KEY ? 'openai' : 'offline'),
-        model: ollama.models[0] || process.env.OPENAI_MODEL || 'offline-director',
+        model: ollama.available ? MAN_AI_MODEL : (process.env.OPENAI_MODEL || 'offline-director'),
         providers: { ollama, openai: { available: Boolean(process.env.OPENAI_API_KEY) } },
         uptimeSeconds: Math.round(process.uptime()),
       });
@@ -243,15 +244,18 @@ const server = http.createServer(async (req, res) => {
       const saveId = String(input.saveId || '').slice(0, 500);
       const sessionId = String(input.sessionId || 'legacy-session').slice(0, 100);
       const events = sanitizeGameEvents(input.events);
-      let telemetry = sanitizeTelemetry({ ...(input.telemetry || input), recentGameEvents: [], gameTick: input.gameTick });
-      const boundProject = await projectStore.resolveForSave(game, saveId, telemetry.colonyName);
+      const incomingTelemetry = input.telemetry || input;
+      const telemetryPreview = sanitizeTelemetry({ ...incomingTelemetry, recentGameEvents: [], gameTick: input.gameTick });
+      const boundProject = await projectStore.resolveForSave(game, saveId, telemetryPreview.colonyName);
+      const telemetryBase = input.partial ? (boundProject.state?.telemetry || runtime.telemetry || {}) : {};
+      let telemetry = sanitizeTelemetry({ ...telemetryBase, ...incomingTelemetry, recentGameEvents: [], gameTick: input.gameTick });
       const sessionKey = `${game.toLowerCase()}|${saveId}|${sessionId}`;
       const previousSession = liveGameSessions.get(sessionKey);
       const baseline = input.phase === 'baseline' || !previousSession;
       const recentEvents = baseline ? [] : [...new Map([...(previousSession?.events || []), ...events].map((event) => [event.id, event])).values()].slice(-20);
-      telemetry = sanitizeTelemetry({ ...(input.telemetry || input), recentGameEvents: recentEvents, gameTick: input.gameTick });
+      telemetry = sanitizeTelemetry({ ...telemetryBase, ...incomingTelemetry, recentGameEvents: recentEvents, gameTick: input.gameTick });
       if (!baseline && events.length) await projectStore.recordGameEvents(events, game, boundProject.id);
-      liveGameSessions.set(sessionKey, { lastSeenAt: Date.now(), projectId: boundProject.id, events: recentEvents });
+      liveGameSessions.set(sessionKey, { lastSeenAt: Date.now(), projectId: boundProject.id, events: recentEvents, telemetry });
       runtime.telemetry = telemetry;
       runtime.lastTelemetryAt = new Date().toISOString();
       runtime.connectedGame = game;
@@ -272,13 +276,22 @@ const server = http.createServer(async (req, res) => {
         activeStyle: currentProject.settings.directorStyle || currentProject.settings.voiceStyle,
       });
       const preferences = preferencesFromSettings(currentProject.settings, input.preferences || {});
-      const memory = await projectStore.context(12, boundProject.id);
-      memory.currentGameEvents = events;
-      memory.currentColonists = telemetry.colonistDetails;
-      const decision = await createDirectorDecision(telemetry, preferences, input.useAi !== false, memory);
-      await rememberDecision(decision, telemetry, events.length ? 'rimworld-live-event' : 'rimworld-current-state', boundProject.id);
-      maybeNarrateDecision(decision, boundProject.id).catch((error) => console.warn(`Автоозвучка: ${error.message}`));
-      return json(res, 200, { ok: true, decision, phase: 'live', activeStyle: preferences.style });
+      const scheduled = scheduleDirectorJob({
+        projectId: boundProject.id,
+        telemetry,
+        preferences,
+        useAi: input.useAi !== false,
+        events,
+        source: events.length ? 'rimworld-live-event' : 'rimworld-current-state',
+      });
+      return json(res, 200, {
+        ok: true,
+        decision: null,
+        processing: scheduled,
+        waiting: scheduled ? 'director-processing' : 'director-already-processing',
+        phase: 'live',
+        activeStyle: preferences.style,
+      });
     }
 
     if (url.pathname === '/api/voice/catalog' && req.method === 'GET') {
@@ -351,8 +364,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`MYTHOS//CORE запущен: http://${HOST}:${PORT}`);
-  console.log('ИИ: локальный Ollama → OpenAI → автономный режиссёр');
+  console.log(`MAN.GAMES / ЯДРО МИРА запущено: http://${HOST}:${PORT}`);
+  console.log('ИИ: MAN.AI → OpenAI → автономный режиссёр');
   console.log(`Проекты поселений: ${projectStore.root}`);
 });
 
@@ -463,7 +476,7 @@ let ollamaStatusCache = { checkedAt: 0, value: { available: false, models: [] } 
 async function getOllamaStatus() {
   if (Date.now() - ollamaStatusCache.checkedAt < 10_000) return ollamaStatusCache.value;
   try {
-    const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
     const result = await response.json();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const value = { available: true, models: (result.models || []).map((item) => item.name).filter(Boolean) };
@@ -502,6 +515,23 @@ async function maybeNarrateDecision(decision, projectId) {
   }
 }
 
+function scheduleDirectorJob({ projectId, telemetry, preferences, useAi, events, source }) {
+  if (directorJobs.has(projectId)) return false;
+  const job = (async () => {
+    const memory = await projectStore.context(12, projectId);
+    memory.currentGameEvents = events;
+    memory.currentColonists = telemetry.colonistDetails;
+    const decision = await createDirectorDecision(telemetry, preferences, useAi, memory);
+    await rememberDecision(decision, telemetry, source, projectId);
+    if (!pendingGameDecisions.has(projectId)) pendingGameDecisions.set(projectId, decision);
+    await maybeNarrateDecision(decision, projectId);
+  })()
+    .catch((error) => console.warn(`Фоновый ИИ-директор: ${error.message}`))
+    .finally(() => directorJobs.delete(projectId));
+  directorJobs.set(projectId, job);
+  return true;
+}
+
 async function handleNorlandObservations(observations) {
   await projectReady;
   const identity = observations.find((item) => item.saveId) || norlandAdapter.status();
@@ -534,7 +564,7 @@ async function handleNorlandObservations(observations) {
     await projectStore.recordTelemetry(telemetry, project.id, { sessionId: 'norland-observer', phase: 'live', game: 'Norland' });
     const preferences = sanitizePreferences({
       provider: 'auto',
-      ollamaModel: 'qwen3:14b',
+    ollamaModel: MAN_AI_MODEL,
       style: project.settings.voiceStyle,
       tension: telemetry.storytellerPressure,
       mercy: 50,
@@ -592,7 +622,7 @@ function sanitizePreferences(value) {
     mercy: clampNumber(value.mercy, 0, 100, 42),
     model: allowedModels.includes(value.model) ? value.model : (process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
     provider: ['auto', 'ollama', 'openai', 'offline'].includes(value.provider) ? value.provider : 'auto',
-    ollamaModel: cleanText(value.ollamaModel, process.env.OLLAMA_MODEL || 'qwen3:14b', 100),
+    ollamaModel: cleanText(value.ollamaModel, MAN_AI_MODEL, 100),
     observationOnly: Boolean(value.observationOnly),
     manualRequest: cleanText(value.manualRequest, '', 700),
     requestedIncident: DIRECTOR_INCIDENTS.includes(value.requestedIncident) ? value.requestedIncident : 'None',
@@ -828,11 +858,17 @@ function inferObservedOpinion(event) {
 }
 
 async function createDirectorDecision(telemetry, preferences, useAi, memory = {}) {
+  const observedEvents = Array.isArray(memory.currentGameEvents)
+    ? memory.currentGameEvents.filter((event) => event?.text)
+    : [];
+  if (!preferences.manualRequest && observedEvents.length) {
+    return createObservedFactDecision(telemetry, preferences, observedEvents);
+  }
   const errors = [];
   if (useAi && ['auto', 'ollama'].includes(preferences.provider)) {
     try {
       const ollama = await getOllamaStatus();
-      if (!ollama.available) throw new Error('локальный сервер 127.0.0.1:11434 не отвечает');
+      if (!ollama.available) throw new Error('локальное ядро MAN.AI не отвечает');
       return await requestOllamaDecision(telemetry, preferences, memory, ollama.models);
     } catch (error) {
       errors.push(`Ollama: ${error.message}`);
@@ -858,6 +894,41 @@ async function createDirectorDecision(telemetry, preferences, useAi, memory = {}
     fallback.providerWarning = errors.join(' · ');
   }
   return fallback;
+}
+
+function createObservedFactDecision(telemetry, preferences, events) {
+  const primary = events.reduce((latest, event) => (
+    Number(event?.tick || 0) > Number(latest?.tick || 0) ? event : latest
+  ), events[events.length - 1]);
+  const actors = [...new Set((primary.actors || []).map((actor) => String(actor || '').trim()).filter(Boolean))];
+  const fact = cleanText(primary.text, primary.label || 'В игре зафиксировано новое событие.', 900);
+  const missingActors = actors.filter((actor) => !fact.toLocaleLowerCase('ru').includes(actor.toLocaleLowerCase('ru')));
+  const participants = missingActors.length ? ` Участники: ${missingActors.join(', ')}.` : '';
+  const frames = {
+    'frontier-noir': 'На краю мира даже короткий эпизод становится частью общей памяти.',
+    'dynasty-drama': 'Именно из таких встреч складывается личная история поселения.',
+    'political-fantasy': 'Здесь слова, здоровье и отношения имеют не меньший вес, чем стены и оружие.',
+    'arctic-horror': 'Среди долгой тишины колонии этот эпизод не остался незамеченным.',
+    'epic-chronicle': 'Так ещё одна точная строка вошла в летопись поселения.',
+    'space-opera': 'Этот человеческий эпизод стал частью общей хроники экспедиции.',
+    'grim-survival': 'Это не легенда и не предчувствие, а факт, с которым колония живёт сейчас.',
+    'absurd-cosmos': 'Мир внёс это в журнал без пояснений, зато совершенно официально.',
+  };
+  const narration = `${fact}${participants} ${frames[preferences.style] || frames['frontier-noir']}`;
+  const social = ['dialogue', 'social-relation', 'social-shift', 'life-event'].includes(primary.type) || actors.length > 1;
+  return normalizeDecision({
+    eventId: `observed-${primary.id || Date.now().toString(36)}`,
+    title: primary.label || 'Новое событие мира',
+    category: social ? 'social' : (primary.severity === 'critical' ? 'disaster' : 'mystery'),
+    incidentDef: 'None',
+    weatherDef: 'None',
+    severity: primary.severity === 'critical' ? 8 : (primary.severity === 'warning' ? 5 : 3),
+    delaySeconds: 0,
+    narration,
+    rationale: `Озвучен только свежий факт из ${primary.source || 'игрового журнала'}; новые действия, причины и последствия не добавлялись.`,
+    shouldFire: false,
+    points: 0,
+  }, 'observed-fact');
 }
 
 async function requestOpenAIDecision(telemetry, preferences, memory = {}) {
@@ -968,7 +1039,12 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
   const allowedIncidents = DIRECTOR_INCIDENTS;
   const allowedWeather = DIRECTOR_WEATHER;
   const schema = directorJsonSchema(allowedIncidents, allowedWeather);
-  const chosen = availableModels.includes(preferences.ollamaModel) ? preferences.ollamaModel : (availableModels[0] || preferences.ollamaModel || 'qwen3:14b');
+  const preferred = preferences.ollamaModel || MAN_AI_MODEL;
+  const chosen = availableModels.includes(preferred)
+    ? preferred
+    : (availableModels.includes(MAN_AI_MODEL)
+      ? MAN_AI_MODEL
+      : (availableModels.includes('qwen3:14b') ? 'qwen3:14b' : (availableModels[0] || preferred)));
   const system = [
     'Ты — автономный ИИ-директор истории поселения. Пиши на русском языке.',
     'Используй текущие данные, недавние наблюдения и прошлые события. Продолжай причинно-следственную линию и не повторяй недавний сюжет.',
@@ -986,7 +1062,7 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
     preferences.reference ? `Жанровый ориентир: ${preferences.reference}. Бери только общие признаки и не имитируй конкретного актёра.` : '',
     `Верни JSON точно по схеме: ${JSON.stringify(schema)}`,
   ].filter(Boolean).join('\n');
-  const response = await fetch('http://127.0.0.1:11434/api/chat', {
+  const response = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -994,7 +1070,7 @@ async function requestOllamaDecision(telemetry, preferences, memory = {}, availa
       stream: false,
       think: false,
       format: schema,
-      options: { temperature: 0.72, num_predict: 800 },
+      options: { temperature: 0.55, num_ctx: 4096, num_batch: 128, num_predict: 500 },
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: JSON.stringify({ telemetry, direction: preferences, memory }) },
@@ -1321,14 +1397,14 @@ function rimWorldAboutXml(packageId) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <ModMetaData>
   <name>World Director Bridge</name>
-  <author>MYTHOS//CORE</author>
+  <author>MAN.GAMES</author>
   <packageId>${packageId}</packageId>
   <supportedVersions>
     <li>1.4</li>
     <li>1.5</li>
     <li>1.6</li>
   </supportedVersions>
-  <description>Локальный мост телеметрии и событий для приложения MYTHOS//CORE.</description>
+  <description>Локальный мост телеметрии и событий для приложения MAN.GAMES / ЯДРО МИРА.</description>
 </ModMetaData>`;
 }
 
@@ -1464,7 +1540,7 @@ namespace WorldDirectorBridge
 }
 
 function rimWorldModReadme(bridgeUrl) {
-  return `WORLD DIRECTOR BRIDGE\r\n\r\nЯдро: ${bridgeUrl}\r\n\r\n1. Убедитесь, что MYTHOS//CORE запущен.\r\n2. Если Assemblies/WorldDirectorBridge.dll отсутствует, соберите Source/WorldDirectorBridge.csproj командой dotnet build -c Release.\r\n3. Скопируйте полученную DLL в Assemblies (установщик делает это автоматически при наличии .NET SDK).\r\n4. Включите мод World Director Bridge в меню Mods.\r\n5. Загрузите сохранение. Телеметрия отправляется только на указанный локальный адрес.\r\n`;
+  return `WORLD DIRECTOR BRIDGE\r\n\r\nЯдро: ${bridgeUrl}\r\n\r\n1. Убедитесь, что MAN.GAMES / ЯДРО МИРА запущено.\r\n2. Если Assemblies/WorldDirectorBridge.dll отсутствует, соберите Source/WorldDirectorBridge.csproj командой dotnet build -c Release.\r\n3. Скопируйте полученную DLL в Assemblies (установщик делает это автоматически при наличии .NET SDK).\r\n4. Включите мод World Director Bridge в меню Mods.\r\n5. Загрузите сохранение. Телеметрия отправляется только на указанный локальный адрес.\r\n`;
 }
 
 function cleanText(value, fallback, maxLength) {

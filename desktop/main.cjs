@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 
 const PORT = 4173;
+const MAN_AI_PORT = 11435;
+const MAN_AI_BASE_URL = `http://127.0.0.1:${MAN_AI_PORT}`;
 let mainWindow;
 let portableOllamaProcess;
 let mythosCore;
@@ -35,7 +37,7 @@ async function createWindow() {
     minHeight: 720,
     backgroundColor: '#0b0d0c',
     show: false,
-    title: 'MYTHOS Story Director',
+    title: 'MAN.GAMES / ЯДРО МИРА',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -101,7 +103,7 @@ ipcMain.handle('mythos:set-data-directory', async (_event, input = {}) => {
   await fsp.mkdir(target, { recursive: true });
   const targetRegistry = path.join(target, 'Memory', 'Settlements', 'projects.json');
   if (migrate && target !== source && fs.existsSync(targetRegistry)) {
-    throw new Error('В выбранной папке уже есть другая библиотека MYTHOS. Снимите перенос или выберите пустую папку.');
+    throw new Error('В выбранной папке уже есть другая библиотека ЯДРА МИРА. Снимите перенос или выберите пустую папку.');
   }
   if (migrate && target !== source && fs.existsSync(source)) {
     await fsp.cp(source, target, { recursive: true, force: false, errorOnExist: true });
@@ -127,18 +129,23 @@ app.whenReady().then(async () => {
   process.env.MYTHOS_DESKTOP = '1';
   process.env.PORT = String(PORT);
   process.env.MYTHOS_PORTABLE_ROOT = portableRoot;
+  process.env.OLLAMA_BASE_URL = MAN_AI_BASE_URL;
+  process.env.OLLAMA_MODEL = 'man-ai:latest';
   const configuredDataDir = typeof config.dataDir === 'string' && path.isAbsolute(config.dataDir) && fs.existsSync(config.dataDir) ? config.dataDir : '';
-  process.env.MYTHOS_DATA_DIR = configuredDataDir || path.join(app.getPath('documents'), 'MYTHOS Story Director', 'WorldProjects');
+  const legacyDataDir = path.join(app.getPath('documents'), 'MYTHOS Story Director', 'WorldProjects');
+  const brandedDataDir = path.join(app.getPath('documents'), 'MAN.GAMES - ЯДРО МИРА', 'WorldProjects');
+  process.env.MYTHOS_DATA_DIR = configuredDataDir || (fs.existsSync(legacyDataDir) ? legacyDataDir : brandedDataDir);
   const envFile = config.envFile || path.join(portableData, 'settings.env');
   if (fs.existsSync(envFile)) process.env.MYTHOS_ENV_FILE = envFile;
   const voiceAssets = config.voiceAssets || path.join(portableRoot, 'PortableAI');
   if (fs.existsSync(voiceAssets)) process.env.MYTHOS_VOICE_ASSETS = voiceAssets;
   await startPortableOllama(portableRoot);
+  warmManAi().catch(() => {});
   mythosCore = require('../server.js');
   await createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch((error) => {
-  dialog.showErrorBox('MYTHOS не запустился', error.message);
+  dialog.showErrorBox('MAN.GAMES / ЯДРО МИРА не запустилось', error.message);
   app.quit();
 });
 
@@ -151,7 +158,7 @@ async function startPortableOllama(portableRoot) {
     cwd: path.dirname(executable),
     windowsHide: true,
     stdio: 'ignore',
-    env: { ...process.env, OLLAMA_MODELS: models, OLLAMA_HOST: '127.0.0.1:11434' },
+    env: { ...process.env, OLLAMA_MODELS: models, OLLAMA_HOST: `127.0.0.1:${MAN_AI_PORT}` },
   });
   portableOllamaProcess.on('error', () => { portableOllamaProcess = null; });
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -162,9 +169,19 @@ async function startPortableOllama(portableRoot) {
 
 function isOllamaReady() {
   return new Promise((resolve) => {
-    const request = http.get('http://127.0.0.1:11434/api/tags', (response) => { response.resume(); resolve(response.statusCode === 200); });
+    const request = http.get(`${MAN_AI_BASE_URL}/api/tags`, (response) => { response.resume(); resolve(response.statusCode === 200); });
     request.on('error', () => resolve(false));
     request.setTimeout(600, () => { request.destroy(); resolve(false); });
+  });
+}
+
+async function warmManAi() {
+  if (!await isOllamaReady()) return;
+  await fetch(`${MAN_AI_BASE_URL}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'man-ai:latest', prompt: '', stream: false, keep_alive: '30m' }),
+    signal: AbortSignal.timeout(180_000),
   });
 }
 
