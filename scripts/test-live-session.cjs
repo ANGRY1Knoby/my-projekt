@@ -16,7 +16,13 @@ async function main() {
     cwd: root,
     windowsHide: true,
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, PORT: String(port), MYTHOS_DATA_DIR: dataDir, OPENAI_API_KEY: '' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      MYTHOS_DATA_DIR: dataDir,
+      OPENAI_API_KEY: '',
+      MYTHOS_DISABLE_GAME_PROCESS_WATCHDOG: '1',
+    },
   });
   let errors = '';
   child.stderr.on('data', (chunk) => { errors += chunk.toString(); });
@@ -49,7 +55,10 @@ async function main() {
   assert(live.decision && live.activeStyle === 'political-fantasy', 'Горячо выбранный профиль не применился к живому событию.');
   assert(live.decision.incidentDef === 'None' && live.decision.narration.includes('глаз'), 'Недавняя травма не стала контекстом разговора.');
   assert(live.decision.narration.includes('Ада') && live.decision.narration.includes('Бор'), 'В разговоре потеряны имена говорящего или собеседника.');
+  assert(live.decision.narration.startsWith('Ада:'), 'Озвучка разговора не начинается с имени говорящего NPC.');
+  assert(!live.decision.narration.includes('— замечает') && !live.decision.narration.includes('«После такой раны'), 'Ядро снова сочинило прямую речь, которой нет во вкладке «Социум».');
   assert(live.decision.title.includes('Ада → Бор'), 'Роли говорящего и слушателя не отражены в заголовке.');
+  assert(live.decision.observedEvent?.source === 'rimworld-playlog' && live.decision.observedEvent?.speaker === 'Ада', 'Решение не помечено подтверждённым событием из вкладки «Социум».');
   assert(!live.decision.narration.includes('На краю мира даже короткий эпизод становится частью общей памяти'), 'Вернулась повторяющаяся фраза-заглушка.');
   const finalState = await get('/api/state');
   assert(finalState.telemetry.recentGameEvents.some((event) => event.id === 'new'), 'Новое событие не показано в сводке.');
@@ -64,6 +73,11 @@ async function main() {
   await post('/api/game/telemetry', { ...identity, phase: 'live', gameTick: 800, events: [medicalEvent], telemetry: baseTelemetry, useAi: false });
   const deduplicated = await get('/api/state');
   assert(deduplicated.worldEvents.filter((event) => event.id === 'eye-incident').length === 1, 'Повторная телеметрия продублировала событие мира.');
+
+  const disconnected = await post('/api/game/disconnect', { game: 'RimWorld', sessionId: identity.sessionId, reason: 'test-game-closed' });
+  assert(disconnected.disconnected === 1, 'Закрытая игровая сессия не была удалена из ядра.');
+  const closedState = await get('/api/state');
+  assert(closedState.liveState.connected === false && closedState.telemetry === null, 'После закрытия игры ядро продолжает считать сессию активной.');
 
   process.stdout.write(`${JSON.stringify({ ok: true, baseline: baseline.waiting, liveStyle: live.activeStyle, visibleEvent: currentEvent.id, worldEvent: medicalEvent.id, dialogue: live.decision.title })}\n`);
   if (errors.trim()) process.stderr.write(errors);

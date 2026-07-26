@@ -10,6 +10,7 @@ process.env.PORT = '4181';
 process.env.HOST = '127.0.0.1';
 process.env.MYTHOS_DATA_DIR = runtimeRoot;
 process.env.MYTHOS_VOICE_ASSETS = path.join(runtimeRoot, 'missing-voice-assets');
+process.env.MYTHOS_DISABLE_GAME_PROCESS_WATCHDOG = '1';
 
 const { server, voiceManager } = require('../server');
 

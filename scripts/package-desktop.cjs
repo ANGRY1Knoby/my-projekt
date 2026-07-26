@@ -44,7 +44,7 @@ async function main() {
   await fsp.writeFile(path.join(appRoot, 'package.json'), `${JSON.stringify({
     name: 'man-games-world-core',
     productName: 'MAN.GAMES WORLD CORE',
-    version: '0.11.0',
+    version: '0.11.1',
     private: true,
     main: 'desktop/main.cjs',
   }, null, 2)}\n`, 'utf8');
