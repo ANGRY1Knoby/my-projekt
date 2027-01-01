@@ -141,3 +141,9 @@ pnpm run pack:win
 ```
 
 Сервер слушает только loopback-интерфейс `127.0.0.1`. Ключи не включаются в portable-сборку; при необходимости создайте рядом с EXE файл `PortableData\settings.env` по образцу.
+
+## Лицензия / License
+
+Собственный исходный код MAN.GAMES, права на который принадлежат ANGRY1Knoby, распространяется по [лицензии MIT](LICENSE). Она не распространяется на сторонние библиотеки, движки, модели и их веса, голосовые образцы, игровые материалы, товарные знаки, скриншоты или прочие несобственные материалы, включая входящие в архивы и сборки. Такие материалы сохраняют свои действующие условия лицензирования; в частности, Silero TTS v5.5 RU — CC BY-NC 4.0 (см. [атрибуцию](portable-ai-template/Silero/ATTRIBUTION.txt)). Лицензия MIT на код не означает разрешения на коммерческое распространение всего автономного комплекта.
+
+The original MAN.GAMES source code owned by ANGRY1Knoby is licensed under the [MIT License](LICENSE). Third-party libraries, runtimes, models and weights, voice samples, game assets, trademarks, screenshots, and other non-code assets or third-party components in release bundles are excluded and remain subject to their own terms. In particular, Silero TTS v5.5 RU is CC BY-NC 4.0; see its [attribution](portable-ai-template/Silero/ATTRIBUTION.txt). The MIT license for the original code does not authorize commercial redistribution of the full bundled release.
